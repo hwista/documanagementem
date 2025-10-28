@@ -4,6 +4,28 @@ import { normalizeMarkdownFileName } from "@/utils/fileUtils";
 
 const ROOT_DIR = path.join(process.cwd(), "docs", "wiki");
 
+export async function GET(req: Request) {
+  const filePath = req.headers.get('x-file-path');
+  
+  if (!filePath) {
+    return new Response("Missing file path header", { status: 400 });
+  }
+  
+  const targetPath = path.join(ROOT_DIR, filePath);
+  
+  if (!fs.existsSync(targetPath)) {
+    return new Response("File not found", { status: 404 });
+  }
+  
+  try {
+    const content = fs.readFileSync(targetPath, "utf-8");
+    return new Response(content);
+  } catch (error) {
+    console.error('File read error:', error);
+    return new Response("Failed to read file", { status: 500 });
+  }
+}
+
 export async function POST(req: Request) {
   const body = await req.json();
   const { action, path: filePath, content, name, parent = "", oldPath, newPath } = body;
