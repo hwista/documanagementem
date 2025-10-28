@@ -12,6 +12,7 @@ import { NotificationProvider, useNotification } from '@/contexts/NotificationCo
 import { Button } from '@/components/ui/button';
 import { normalizePath } from '@/utils/pathUtils';
 import { isMarkdownFile } from '@/utils/fileUtils';
+import { fileApi, filesApi, getFileWithHeaders, getErrorMessage } from '@/utils/apiClient';
 
 interface FileNode {
   name: string;
@@ -79,19 +80,10 @@ function WikiPage() {
                        params.extension === 'ts' ? '// TypeScript 파일\n\n' :
                        params.extension === 'css' ? '/* CSS 파일 */\n\n' : '';
         
-        const response = await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            action: 'create',
-            path: fullPath, 
-            content 
-          })
-        });
+        const response = await fileApi.create(fullPath, content);
         
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw new Error(`파일 생성 실패: ${errorText}`);
+        if (!response.success) {
+          throw new Error(`파일 생성 실패: ${getErrorMessage(response)}`);
         }
 
         fetchTree();
@@ -127,18 +119,10 @@ function WikiPage() {
           throw new Error(`이미 같은 이름의 폴더가 존재합니다: "${params.name}"`);
         }
         
-        const response = await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            action: 'createFolder',
-            path: fullPath 
-          })
-        });
+        const response = await fileApi.createFolder(fullPath);
         
-        if (!response.ok) {
-          const errorText = await response.text();
-          throw new Error(`폴더 생성 실패: ${errorText}`);
+        if (!response.success) {
+          throw new Error(`폴더 생성 실패: ${getErrorMessage(response)}`);
         }
 
         fetchTree();
@@ -180,10 +164,9 @@ function WikiPage() {
 
   const fetchTree = async () => {
     try {
-      const response = await fetch('/api/files');
-      if (response.ok) {
-        const data = await response.json();
-        setTreeData(data);
+      const response = await filesApi.getFileTree();
+      if (response.success && response.data) {
+        setTreeData(response.data as FileNode[]);
         
         // 처음 로드할 때 모든 폴더를 확장된 상태로 설정
         const getAllFolderPaths = (nodes: FileNode[], basePath = ''): string[] => {
@@ -200,7 +183,7 @@ function WikiPage() {
           return paths;
         };
         
-        setExpandedFolders(new Set(getAllFolderPaths(data)));
+        setExpandedFolders(new Set(getAllFolderPaths(response.data as FileNode[])));
       } else {
         console.error('Failed to fetch tree structure');
       }
@@ -226,19 +209,9 @@ function WikiPage() {
       
       console.log('이름 변경 시도:', { oldPath, normalizedOldPath, newName, newPath, parentPath, oldFileName, oldExtension, newNameWithExtension });
       
-      const response = await fetch('/api/file', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'rename',
-          oldPath,
-          newPath
-        }),
-      });
+      const response = await fileApi.rename(oldPath, newPath);
 
-      if (response.ok) {
+      if (response.success) {
         console.log('이름 변경 성공');
         
         // 트리 새로고침
@@ -274,8 +247,7 @@ function WikiPage() {
         });
         console.log('노티피케이션 호출 완료');
       } else {
-        const errorText = await response.text();
-        throw new Error(`이름 변경 실패: ${errorText}`);
+        throw new Error(`이름 변경 실패: ${getErrorMessage(response)}`);
       }
     } catch (error) {
       console.error('이름 변경 오류:', error);
@@ -310,15 +282,14 @@ function WikiPage() {
   };
 
   const loadFile = async (path: string) => {
-    const res = await fetch('/api/file', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'read', path }),
-    });
-    const text = await res.text();
-    setSelectedFile(path);
-    setContent(text);
-    setIsEditing(false);
+    const response = await fileApi.read(path);
+    if (response.success && response.data) {
+      setSelectedFile(path);
+      setContent(response.data as string);
+      setIsEditing(false);
+    } else {
+      console.error('파일 로드 실패:', getErrorMessage(response));
+    }
   };
 
   // TreeComponent용 파일 선택 핸들러 (파일만 로드)
