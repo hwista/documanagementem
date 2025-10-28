@@ -7,8 +7,9 @@
  * 파일 확장자 상수
  */
 export const FILE_EXTENSIONS = {
-  MARKDOWN: '.md',
-  TEXT: '.txt',
+  MARKDOWN: ['.md', '.markdown'],
+  TEXT: ['.txt', '.text'],
+  IMAGE: ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'],
   JSON: '.json',
   TYPESCRIPT: '.ts',
   TYPESCRIPT_REACT: '.tsx',
@@ -46,6 +47,15 @@ export const LIMITS = {
  * MIME 타입 매핑
  */
 export const MIME_TYPES = {
+  MARKDOWN: 'text/markdown',
+  TEXT: 'text/plain',
+  IMAGE: 'image/*',
+  JSON: 'application/json',
+  HTML: 'text/html',
+  CSS: 'text/css',
+  JAVASCRIPT: 'application/javascript',
+  DEFAULT: 'application/octet-stream',
+  // 확장자별 상세 매핑
   'md': 'text/markdown',
   'txt': 'text/plain',
   'json': 'application/json',

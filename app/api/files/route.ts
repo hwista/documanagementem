@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import { normalizePath } from "@/utils/pathUtils";
+import { isMarkdownFile } from "@/utils/fileUtils";
 
 const ROOT_DIR = path.join(process.cwd(), "docs", "wiki");
 
@@ -33,7 +34,7 @@ function readDirectory(dirPath: string): (FileEntry | DirectoryEntry)[] {
           children: readDirectory(fullPath),
         };
       }
-      if (entry.isFile() && entry.name.endsWith(".md")) {
+      if (entry.isFile() && isMarkdownFile(entry.name)) {
         return { type: "file" as const, name: entry.name, path: relativePath };
       }
       return null;

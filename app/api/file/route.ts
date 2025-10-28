@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { normalizeMarkdownFileName } from "@/utils/fileUtils";
 
 const ROOT_DIR = path.join(process.cwd(), "docs", "wiki");
 
@@ -8,7 +9,7 @@ export async function POST(req: Request) {
   const { action, path: filePath, content, name, parent = "", oldPath, newPath } = body;
   const targetPath = filePath
     ? path.join(ROOT_DIR, filePath)
-    : path.join(ROOT_DIR, parent, name?.endsWith(".md") ? name : `${name}.md`);
+    : path.join(ROOT_DIR, parent, normalizeMarkdownFileName(name || ""));
 
   switch (action) {
     case "read":

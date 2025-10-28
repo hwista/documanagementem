@@ -11,6 +11,7 @@ import { useMessage } from '@/hooks/useMessage';
 import { NotificationProvider, useNotification } from '@/contexts/NotificationContext';
 import { Button } from '@/components/ui/button';
 import { normalizePath } from '@/utils/pathUtils';
+import { isMarkdownFile } from '@/utils/fileUtils';
 
 interface FileNode {
   name: string;
@@ -996,7 +997,7 @@ function WikiPage() {
                           // 내부 링크 처리를 위한 커스텀 링크 컴포넌트
                           a: ({ href, children, ...props }) => {
                             // .md 파일 링크인 경우 내부 네비게이션으로 처리
-                            if (href && href.endsWith('.md')) {
+                            if (href && isMarkdownFile(href)) {
                               return (
                                 <button
                                   className="text-blue-600 underline hover:text-blue-800"
