@@ -317,13 +317,11 @@ function WikiPage() {
 
   const saveFile = async () => {
     try {
-      const response = await fetch('/api/file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'write', path: selectedFile, content }),
-      });
+      if (!selectedFile) return;
       
-      if (response.ok) {
+      const response = await fileApi.update(selectedFile, content);
+      
+      if (response.success) {
         console.log('파일 저장 성공');
         
         // 편집된 파일을 수정된 항목으로 추가
@@ -353,11 +351,10 @@ function WikiPage() {
         
         setIsEditing(false);
       } else {
-        const errorText = await response.text();
         addNotification({
           type: 'error',
           title: '저장 실패',
-          message: errorText,
+          message: getErrorMessage(response),
           duration: 4000
         });
       }
@@ -377,13 +374,9 @@ function WikiPage() {
     const fileName = path.split('/').pop() || path;
     if (confirm(`정말로 "${fileName}"를 삭제하시겠습니까?`)) {
       try {
-        const response = await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'delete', path }),
-        });
+        const response = await fileApi.delete(path);
         
-        if (response.ok) {
+        if (response.success) {
           if (selectedFile === path) {
             setSelectedFile(null);
             setContent('');
@@ -391,8 +384,7 @@ function WikiPage() {
           fetchTree();
           alert(`✅ "${fileName}" 삭제 완료!`);
         } else {
-          const errorText = await response.text();
-          alert(`❌ 삭제 실패: ${errorText}`);
+          alert(`❌ 삭제 실패: ${getErrorMessage(response)}`);
         }
       } catch (error) {
         console.error('삭제 중 오류:', error);
@@ -708,14 +700,15 @@ function WikiPage() {
 
   const deleteFile = async () => {
     if (!selectedFile || !confirm('정말 삭제하시겠습니까?')) return;
-    await fetch('/api/file', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'delete', path: selectedFile }),
-    });
-    setSelectedFile(null);
-    setContent('');
-    fetchTree();
+    
+    const response = await fileApi.delete(selectedFile);
+    if (response.success) {
+      setSelectedFile(null);
+      setContent('');
+      fetchTree();
+    } else {
+      alert(`삭제 실패: ${getErrorMessage(response)}`);
+    }
   };
 
   useEffect(() => { 
