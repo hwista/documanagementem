@@ -1,6 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
+import { normalizePath } from '@/utils/pathUtils';
 
 interface FileNode {
   name: string;
@@ -99,8 +100,8 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
           console.log('검사 중인 경로:', filePath);
           
           // 경로 구분자를 정규화하여 비교 (\ 또는 /를 통일)
-          const normalizedFilePath = filePath?.replace(/\\/g, '/');
-          const normalizedSelectedFile = selectedFile.replace(/\\/g, '/');
+          const normalizedFilePath = normalizePath(filePath || '');
+          const normalizedSelectedFile = normalizePath(selectedFile);
           
           if (normalizedFilePath === normalizedSelectedFile) {
             targetElement = element;
@@ -280,14 +281,14 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
     const isSelected = selectedFile === node.path;
     
     // 새로 생성된 항목 체크 시 경로 정규화
-    const normalizedNodePath = node.path.replace(/\\/g, '/');
+    const normalizedNodePath = normalizePath(node.path);
     const isNewlyCreated = Array.from(newlyCreatedItems).some(item => 
-      item.replace(/\\/g, '/') === normalizedNodePath
+      normalizePath(item) === normalizedNodePath
     );
     
     // 수정된 항목 체크 시 경로 정규화
     const isUpdated = Array.from(updatedItems).some(item => 
-      item.replace(/\\/g, '/') === normalizedNodePath
+      normalizePath(item) === normalizedNodePath
     );
     
     // 이름 변경 중인지 확인

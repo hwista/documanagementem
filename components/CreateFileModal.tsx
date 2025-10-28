@@ -5,6 +5,7 @@ import { FileNode } from '../types/wiki';
 import TreeComponent from './TreeComponent';
 import MessageModal from './MessageModal';
 import { useMessage } from '@/hooks/useMessage';
+import { normalizePath } from '@/utils/pathUtils';
 
 interface CreateFileModalProps {
   isOpen: boolean;
@@ -155,7 +156,7 @@ export default function CreateFileModal({
     if (!fileName.trim()) return false;
     
     // 경로 정규화 - 백슬래시를 슬래시로 통일
-    const normalizedCurrentPath = currentPath?.replace(/\\/g, '/') || '';
+    const normalizedCurrentPath = normalizePath(currentPath || '');
     const normalizedFullPath = normalizedCurrentPath 
       ? `${normalizedCurrentPath}/${fullFileName}`
       : fullFileName;
@@ -163,7 +164,7 @@ export default function CreateFileModal({
     const checkInNodes = (nodes: FileNode[]): boolean => {
       return nodes.some(node => {
         // 노드 경로도 정규화
-        const normalizedNodePath = node.path.replace(/\\/g, '/');
+        const normalizedNodePath = normalizePath(node.path);
         
         // 디버깅용 로그 (개발 환경에서만)
         if (process.env.NODE_ENV === 'development') {
@@ -367,7 +368,7 @@ export default function CreateFileModal({
                     <div className="whitespace-nowrap text-sm">
                       {(() => {
                         // 경로 정규화 - 백슬래시를 슬래시로 통일
-                        const normalizedPath = currentPath?.replace(/\\/g, '/') || '';
+                        const normalizedPath = normalizePath(currentPath || '');
                         return normalizedPath ? `${normalizedPath}/${fullFileName}` : fullFileName;
                       })()}
                     </div>

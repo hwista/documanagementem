@@ -10,6 +10,7 @@ import NotificationContainer from '@/components/NotificationContainer';
 import { useMessage } from '@/hooks/useMessage';
 import { NotificationProvider, useNotification } from '@/contexts/NotificationContext';
 import { Button } from '@/components/ui/button';
+import { normalizePath } from '@/utils/pathUtils';
 
 interface FileNode {
   name: string;
@@ -211,7 +212,7 @@ function WikiPage() {
   const renameItem = async (oldPath: string, newName: string) => {
     try {
       // Windows와 Unix 경로 구분자 모두 처리
-      const normalizedOldPath = oldPath.replace(/\\/g, '/');
+      const normalizedOldPath = normalizePath(oldPath);
       const pathParts = normalizedOldPath.split('/');
       const parentPath = pathParts.slice(0, -1).join('/');
       const oldFileName = pathParts[pathParts.length - 1];
