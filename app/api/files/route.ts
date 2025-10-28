@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { normalizePath } from "@/utils/pathUtils";
 
 const ROOT_DIR = path.join(process.cwd(), "docs", "wiki");
 
@@ -22,7 +23,7 @@ function readDirectory(dirPath: string): (FileEntry | DirectoryEntry)[] {
   return entries
     .map((entry) => {
       const fullPath = path.join(dirPath, entry.name);
-      const relativePath = path.relative(ROOT_DIR, fullPath).replace(/\\\\/g, "/");
+      const relativePath = normalizePath(path.relative(ROOT_DIR, fullPath));
 
       if (entry.isDirectory()) {
         return {
