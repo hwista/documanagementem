@@ -317,9 +317,14 @@ function WikiPage() {
 
   const saveFile = async () => {
     try {
-      if (!selectedFile) return;
+      if (!selectedFile) {
+        console.error('저장 실패: 선택된 파일이 없습니다');
+        return;
+      }
       
+      console.log('파일 저장 시도:', { selectedFile, contentLength: content.length });
       const response = await fileApi.update(selectedFile, content);
+      console.log('API 응답:', response);
       
       if (response.success) {
         console.log('파일 저장 성공');

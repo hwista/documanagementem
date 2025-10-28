@@ -158,10 +158,13 @@ export const fileApi = {
    * 파일 내용 업데이트
    */
   update: async (path: string, content: string): Promise<ApiResponse> => {
-    return request('/api/file', {
+    console.log('fileApi.update 호출:', { path, contentLength: content.length });
+    const response = await request('/api/file', {
       method: 'POST',
-      body: { action: 'update', path, content }
+      body: { action: 'write', path, content }
     });
+    console.log('fileApi.update 응답:', response);
+    return response;
   },
 
   /**
