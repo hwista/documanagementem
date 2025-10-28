@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import ContextMenu from '@/components/wiki/ContextMenu';
 import { useContextMenu } from '@/hooks/useContextMenu';
 import { useFileOperations } from '@/hooks/useFileOperations';
+import { isMarkdownFile } from '@/utils/fileUtils';
 import { FileNode } from '@/types/wiki';
 
 export default function WikiPage() {
@@ -170,7 +171,7 @@ export default function WikiPage() {
             )}
             {node.type === 'file' && (
               <span className="mr-1 text-xs">
-                {node.name.endsWith('.md') ? '📄' : '📄'}
+                {isMarkdownFile(node.name) ? '📄' : '📄'}
               </span>
             )}
             <span className="text-sm text-gray-800 truncate min-w-0">{node.name}</span>
@@ -313,7 +314,7 @@ export default function WikiPage() {
                     remarkPlugins={[remarkGfm]}
                     components={{
                       a: ({ href, children, ...props }) => {
-                        if (href && href.endsWith('.md')) {
+                        if (href && isMarkdownFile(href)) {
                           return (
                             <button
                               className="text-blue-600 underline hover:text-blue-800"
