@@ -12,13 +12,20 @@ import { NotificationProvider, useNotification } from '@/contexts/NotificationCo
 import { Button } from '@/components/ui/button';
 import { normalizePath } from '@/utils/pathUtils';
 import { isMarkdownFile } from '@/utils/fileUtils';
-import { fileApi, filesApi, getErrorMessage } from '@/utils/apiClient';
+import { fileApi, getErrorMessage } from '@/utils/apiClient';
 import { logger, safeAsync, PerformanceTimer } from '@/utils/errorUtils';
+  // import { fileSystemService } from '@/lib/services/FileSystemService';
+  // import { useFileSystem } from '@/hooks/services/useFileSystem';
+  import { useFileSystem } from '@/hooks/services/useFileSystem';
 import type { FileNode } from '@/types';
 
 function WikiPage() {
-  // 상태 관리
-  const [treeData, setTreeData] = useState<FileNode[]>([]);
+  // Phase 1.3 - Service Layer Integration: 완전히 비활성화하여 무한 루프 방지
+  // const fileSystemService = useFileSystem();
+  
+  // 기존 상태 유지 (점진적 마이그레이션을 위해)
+  // const [treeData, setTreeData] = useState<FileNode[]>([]);
+  // 서비스 레이어의 files 상태를 사용하므로 treeData 상태 제거
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [content, setContent] = useState('');
   const [isEditing, setIsEditing] = useState(false);
@@ -36,6 +43,9 @@ function WikiPage() {
   // 메시지 모달 훅
   const { messageState, hideMessage, showError } = useMessage();
   const { addNotification } = useNotification();
+  
+  // 서비스 레이어 훅
+  const { files, refreshFileTree, loadFileTree } = useFileSystem();
 
   // 모달 상태
   const [createModal, setCreateModal] = useState<{
@@ -68,7 +78,7 @@ function WikiPage() {
             });
           };
           
-          if (checkDuplicateFile(treeData)) {
+          if (checkDuplicateFile(files)) {
             throw new Error(`이미 같은 이름의 파일이 존재합니다: "${params.name}${params.extension ? `.${params.extension}` : '.md'}"`);
           }
           
@@ -113,7 +123,7 @@ function WikiPage() {
             });
           };
           
-          if (checkDuplicateFolder(treeData)) {
+          if (checkDuplicateFolder(files)) {
             throw new Error(`이미 같은 이름의 폴더가 존재합니다: "${params.name}"`);
           }
           
@@ -167,47 +177,37 @@ function WikiPage() {
   const menuIdCounterRef = useRef(0);
   const contextMenuTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const fetchTree = async () => {
+  const fetchTree = useCallback(async () => {
     const timer = new PerformanceTimer('파일 트리 로드');
     
     try {
+      // 서비스 레이어 사용
+      logger.info('서비스 레이어를 통해 파일 트리 로드 시작');
+      
+      const result = await loadFileTree();
+      
       await safeAsync(async () => {
-        const response = await filesApi.getFileTree();
-        if (response.success && response.data) {
-          setTreeData(response.data as FileNode[]);
-          
-          // 처음 로드할 때 모든 폴더를 확장된 상태로 설정
-          const getAllFolderPaths = (nodes: FileNode[], basePath = ''): string[] => {
-            const paths: string[] = [];
-            nodes.forEach(node => {
-              if (node.type === 'directory') {
-                const fullPath = basePath ? `${basePath}/${node.name}` : node.name;
-                paths.push(fullPath);
-                if (node.children) {
-                  paths.push(...getAllFolderPaths(node.children, fullPath));
-                }
-              }
-            });
-            return paths;
-          };
-          
-          setExpandedFolders(new Set(getAllFolderPaths(response.data as FileNode[])));
-          logger.info('파일 트리 로드 성공', { nodeCount: (response.data as FileNode[]).length });
+        if (result.success && result.data) {
+          // 서비스 레이어가 자동으로 상태를 업데이트하므로 setTreeData 제거
+          logger.info('파일 트리 로드 성공', { 
+            itemCount: result.data.length
+          });
         } else {
-          throw new Error('파일 트리 구조 로드 실패');
+          throw new Error(result.error || '파일 트리 로드 실패');
         }
       }, {
         operation: 'fetchTree',
         component: 'WikiPage',
-        context: 'fetchTree'
+        context: 'fetchTree-serviceLayer'
       });
 
       timer.end({ success: true });
     } catch (error) {
-      timer.end({ success: false });
-      logger.error('파일 트리 로드 실패', error);
+      timer.end({ success: false, error });
+      logger.error('파일 트리 로드 실패', { error });
+      showError(`파일 목록을 불러오는데 실패했습니다: ${error instanceof Error ? error.message : '알 수 없는 오류'}`);
     }
-  };
+  }, [showError, loadFileTree]);
 
   // 이름 변경 함수
   const renameItem = async (oldPath: string, newName: string) => {
@@ -352,7 +352,7 @@ function WikiPage() {
 
   // TreeComponent용 파일 선택 핸들러 (파일만 로드)
   const handleFileSelect = (path: string) => {
-    // treeData에서 해당 경로의 노드를 찾아서 파일인지 확인
+    // files에서 해당 경로의 노드를 찾아서 파일인지 확인
     const findNode = (nodes: FileNode[], targetPath: string): FileNode | null => {
       for (const node of nodes) {
         if (node.path === targetPath) {
@@ -366,7 +366,7 @@ function WikiPage() {
       return null;
     };
 
-    const node = findNode(treeData, path);
+    const node = findNode(files, path);
     if (node && node.type === 'file') {
       loadFile(path);
     }
@@ -787,10 +787,14 @@ function WikiPage() {
     }
   };
 
+  // 최초 초기화 시에만 fetchTree 호출
   useEffect(() => { 
     fetchTree();
-    
-    // Server-Sent Events로 실시간 파일 변화 감지
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // 빈 의존성 배열로 최초 한 번만 실행 - 의도적으로 fetchTree 제외
+
+  // SSE 실시간 파일 변화 감지는 별도 useEffect로 분리
+  useEffect(() => {
     const eventSource = new EventSource('/api/watch');
     
     eventSource.onmessage = (event) => {
@@ -798,8 +802,8 @@ function WikiPage() {
       console.log('📡 파일 변화 감지:', data);
       
       if (data.type !== 'connected') {
-        // 파일 변화가 감지되면 트리를 새로고침
-        fetchTree();
+        // 파일 변화가 감지되면 서비스 레이어로 트리를 새로고침
+        refreshFileTree();
       }
     };
     
@@ -810,17 +814,18 @@ function WikiPage() {
     return () => {
       eventSource.close();
     };
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // 빈 의존성 배열로 SSE 연결도 최초 한 번만 - 의도적으로 refreshFileTree 제외
 
   // 트리 데이터 로드 후 README.md가 있으면 자동으로 로드
   useEffect(() => {
-    if (treeData.length > 0 && !selectedFile) {
-      const readme = treeData.find(node => node.name === 'README.md' && node.type === 'file');
+    if (files.length > 0 && !selectedFile) {
+      const readme = files.find(node => node.name === 'README.md' && node.type === 'file');
       if (readme) {
         loadFile(readme.path);
       }
     }
-  }, [treeData, selectedFile, loadFile]);
+  }, [files, selectedFile, loadFile]);
 
   // 컨텍스트 메뉴 외부 클릭시 닫기
   useEffect(() => {
@@ -944,7 +949,7 @@ function WikiPage() {
             }}
           >
             <TreeComponent
-              treeData={treeData}
+              treeData={files}
               selectedFile={selectedFile}
               onFileSelect={handleFileSelect}
               showSearch={true}
@@ -1081,7 +1086,7 @@ function WikiPage() {
           isOpen={createModal.isOpen}
           mode={createModal.mode}
           initialPath={createModal.initialPath}
-          treeData={treeData}
+          treeData={files}
           onConfirm={handleCreateFromModal}
           onClose={() => setCreateModal({ isOpen: false, mode: 'file', initialPath: '' })}
         />
