@@ -2,6 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
 import { normalizePath } from '@/utils/pathUtils';
+import { logger } from '@/utils/errorUtils';
 
 interface FileNode {
   name: string;
@@ -81,9 +82,12 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
 
   // 자동 스크롤 기능 - 선택된 파일로 스크롤
   useEffect(() => {
-    console.log('스크롤 체크:', { selectedFile, isNewlyCreated: selectedFile ? newlyCreatedItems.has(selectedFile) : false });
+    if (process.env.NODE_ENV === 'development') {
+      console.log('스크롤 체크:', { selectedFile, isNewlyCreated: selectedFile ? newlyCreatedItems.has(selectedFile) : false });
+    }
+    
     if (selectedFile && newlyCreatedItems.has(selectedFile)) {
-      console.log('자동 스크롤 시도:', selectedFile);
+      logger.debug('자동 스크롤 시도', { selectedFile });
       
       // DOM 요소가 렌더링될 때까지 잠시 대기
       const scrollToElement = () => {

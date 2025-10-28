@@ -1,28 +1,41 @@
 import fs from "fs";
 import path from "path";
 import { normalizeMarkdownFileName } from "@/utils/fileUtils";
+import { logger, PerformanceTimer } from "@/utils/errorUtils";
 
 const ROOT_DIR = path.join(process.cwd(), "docs", "wiki");
 
 export async function GET(req: Request) {
+  const timer = new PerformanceTimer('API: 파일 읽기 (GET)');
   const filePath = req.headers.get('x-file-path');
   
   if (!filePath) {
+    logger.warn('파일 읽기 요청에 파일 경로 누락');
     return new Response("Missing file path header", { status: 400 });
   }
   
   const targetPath = path.join(ROOT_DIR, filePath);
   
   if (!fs.existsSync(targetPath)) {
+    logger.warn('요청된 파일이 존재하지 않음', { filePath, targetPath });
     return new Response("File not found", { status: 404 });
   }
   
   try {
+    logger.info('파일 읽기 시작', { filePath, targetPath });
     const content = fs.readFileSync(targetPath, "utf-8");
+    
+    logger.info('파일 읽기 성공', { 
+      filePath, 
+      contentLength: content.length 
+    });
+    
     return new Response(content);
   } catch (error) {
-    console.error('File read error:', error);
+    logger.error('파일 읽기 실패', error, { filePath, targetPath });
     return new Response("Failed to read file", { status: 500 });
+  } finally {
+    timer.end({ filePath, targetPath });
   }
 }
 
@@ -53,53 +66,69 @@ export async function POST(req: Request) {
 
     case "createFolder":
       const folderPath = filePath ? path.join(ROOT_DIR, filePath) : path.join(ROOT_DIR, parent, name);
-      console.log('createFolder 요청:', { filePath, parent, name, folderPath });
+      logger.info('폴더 생성 요청', { filePath, parent, name, folderPath });
       
       if (fs.existsSync(folderPath)) {
+        logger.warn('폴더가 이미 존재함', { folderPath });
         return new Response("Folder already exists", { status: 409 });
       }
       
       fs.mkdirSync(folderPath, { recursive: true });
+      logger.info('폴더 생성 성공', { folderPath });
       return new Response("Folder created");
 
     case "mkdir":
       const mkdirPath = path.join(ROOT_DIR, filePath);
-      console.log('mkdir 요청:', { filePath, mkdirPath });
+      logger.info('mkdir 요청', { filePath, mkdirPath });
       
       if (fs.existsSync(mkdirPath)) {
+        logger.warn('폴더가 이미 존재함', { mkdirPath });
         return new Response("Folder already exists", { status: 409 });
       }
       
       fs.mkdirSync(mkdirPath, { recursive: true });
+      logger.info('mkdir 성공', { mkdirPath });
       return new Response("Folder created");
 
     case "rename":
       const oldFullPath = path.join(ROOT_DIR, oldPath);
       const newFullPath = path.join(ROOT_DIR, newPath);
       
-      console.log('📝 Rename 요청:', { oldPath, newPath, oldFullPath, newFullPath });
+      logger.info('파일/폴더 이름 변경 요청', { oldPath, newPath, oldFullPath, newFullPath });
       
       if (!fs.existsSync(oldFullPath)) {
-        console.log('❌ 원본 파일/폴더가 존재하지 않음:', oldFullPath);
+        logger.warn('원본 파일/폴더가 존재하지 않음', { oldFullPath });
         return new Response("File not found", { status: 404 });
       }
       
       if (fs.existsSync(newFullPath)) {
-        console.log('❌ 대상 파일/폴더가 이미 존재함:', newFullPath);
+        logger.warn('대상 파일/폴더가 이미 존재함', { newFullPath });
         return new Response("Target already exists", { status: 409 });
       }
       
       try {
+        logger.info('파일/폴더 이름 변경 시작', { oldPath, newPath, oldFullPath, newFullPath });
+        
         // 대상 디렉토리가 존재하지 않으면 생성
         fs.mkdirSync(path.dirname(newFullPath), { recursive: true });
         
         // 파일 내용을 보존하는 안전한 rename 연산
         fs.renameSync(oldFullPath, newFullPath);
         
-        console.log('✅ Rename 성공:', { from: oldFullPath, to: newFullPath });
+        logger.info('파일/폴더 이름 변경 성공', { 
+          from: oldFullPath, 
+          to: newFullPath 
+        });
+        
         return new Response("File/Folder renamed successfully");
       } catch (error) {
-        console.error('❌ Rename 실패:', error);
+        logger.error('파일/폴더 이름 변경 실패', error, { 
+          oldPath, 
+          newPath, 
+          oldFullPath, 
+          newFullPath 
+        });
+        
         return new Response(`Rename failed: ${error instanceof Error ? error.message : 'Unknown error'}`, { status: 500 });
       }
 

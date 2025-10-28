@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Card } from '@/components/ui/card';
@@ -12,7 +12,8 @@ import { NotificationProvider, useNotification } from '@/contexts/NotificationCo
 import { Button } from '@/components/ui/button';
 import { normalizePath } from '@/utils/pathUtils';
 import { isMarkdownFile } from '@/utils/fileUtils';
-import { fileApi, filesApi, getFileWithHeaders, getErrorMessage } from '@/utils/apiClient';
+import { fileApi, filesApi, getErrorMessage } from '@/utils/apiClient';
+import { logger, safeAsync, PerformanceTimer } from '@/utils/errorUtils';
 
 interface FileNode {
   name: string;
@@ -55,97 +56,107 @@ function WikiPage() {
 
   // 모달에서 파일/폴더 생성 처리
   const handleCreateFromModal = async (params: { name: string; extension: string; path: string; type: 'file' | 'folder' }) => {
-    console.log('메인: handleCreateFromModal 시작', params);
+    const timer = new PerformanceTimer('파일/폴더 생성');
+    logger.info('handleCreateFromModal 시작', { params });
+    
     try {
-      if (params.type === 'file') {
-        const fullPath = params.path 
-          ? `${params.path}/${params.name}${params.extension ? `.${params.extension}` : '.md'}`
-          : `${params.name}${params.extension ? `.${params.extension}` : '.md'}`;
-        
-        // 파일 중복 검사 (재귀적으로 모든 노드 검사)
-        const checkDuplicateFile = (nodes: FileNode[]): boolean => {
-          return nodes.some(node => {
-            if (node.path === fullPath && node.type === 'file') return true;
-            return node.children ? checkDuplicateFile(node.children) : false;
-          });
-        };
-        
-        if (checkDuplicateFile(treeData)) {
-          throw new Error(`이미 같은 이름의 파일이 존재합니다: "${params.name}${params.extension ? `.${params.extension}` : '.md'}"`);
-        }
-        
-        const content = params.extension === 'md' ? `# ${params.name}\n\n` :
-                       params.extension === 'json' ? '{\n  \n}' :
-                       params.extension === 'js' ? '// JavaScript 파일\n\n' :
-                       params.extension === 'ts' ? '// TypeScript 파일\n\n' :
-                       params.extension === 'css' ? '/* CSS 파일 */\n\n' : '';
-        
-        const response = await fileApi.create(fullPath, content);
-        
-        if (!response.success) {
-          throw new Error(`파일 생성 실패: ${getErrorMessage(response)}`);
-        }
+      await safeAsync(async () => {
+        if (params.type === 'file') {
+          const fullPath = params.path 
+            ? `${params.path}/${params.name}${params.extension ? `.${params.extension}` : '.md'}`
+            : `${params.name}${params.extension ? `.${params.extension}` : '.md'}`;
+          
+          // 파일 중복 검사 (재귀적으로 모든 노드 검사)
+          const checkDuplicateFile = (nodes: FileNode[]): boolean => {
+            return nodes.some(node => {
+              if (node.path === fullPath && node.type === 'file') return true;
+              return node.children ? checkDuplicateFile(node.children) : false;
+            });
+          };
+          
+          if (checkDuplicateFile(treeData)) {
+            throw new Error(`이미 같은 이름의 파일이 존재합니다: "${params.name}${params.extension ? `.${params.extension}` : '.md'}"`);
+          }
+          
+          const content = params.extension === 'md' ? `# ${params.name}\n\n` :
+                         params.extension === 'json' ? '{\n  \n}' :
+                         params.extension === 'js' ? '// JavaScript 파일\n\n' :
+                         params.extension === 'ts' ? '// TypeScript 파일\n\n' :
+                         params.extension === 'css' ? '/* CSS 파일 */\n\n' : '';
+          
+          const response = await fileApi.create(fullPath, content);
+          
+          if (!response.success) {
+            throw new Error(`파일 생성 실패: ${getErrorMessage(response)}`);
+          }
 
-        fetchTree();
-        setSelectedFile(fullPath);
-        loadFile(fullPath);
-        
-        // fetchTree가 완료된 후 새로 생성된 항목 표시 (약간의 지연)
-        setTimeout(() => {
-          console.log('새로 생성된 파일 추가:', fullPath);
-          setNewlyCreatedItems(prev => {
-            const newSet = new Set([...prev, fullPath]);
-            console.log('newlyCreatedItems 업데이트 (파일):', newSet);
-            return newSet;
-          });
-        }, 100);
-        
-        console.log('메인: 파일 생성 성공');
+          fetchTree();
+          setSelectedFile(fullPath);
+          loadFile(fullPath);
+          
+          // fetchTree가 완료된 후 새로 생성된 항목 표시 (약간의 지연)
+          setTimeout(() => {
+            logger.debug('새로 생성된 파일 추가', { fullPath });
+            setNewlyCreatedItems(prev => {
+              const newSet = new Set([...prev, fullPath]);
+              logger.debug('newlyCreatedItems 업데이트 (파일)', { newSet: Array.from(newSet) });
+              return newSet;
+            });
+          }, 100);
+          
+          logger.info('파일 생성 성공', { fullPath });
 
-      } else {
-        const fullPath = params.path 
-          ? `${params.path}/${params.name}`
-          : params.name;
-        
-        // 폴더 중복 검사 (재귀적으로 모든 노드 검사)
-        const checkDuplicateFolder = (nodes: FileNode[]): boolean => {
-          return nodes.some(node => {
-            if (node.path === fullPath && node.type === 'directory') return true;
-            return node.children ? checkDuplicateFolder(node.children) : false;
-          });
-        };
-        
-        if (checkDuplicateFolder(treeData)) {
-          throw new Error(`이미 같은 이름의 폴더가 존재합니다: "${params.name}"`);
-        }
-        
-        const response = await fileApi.createFolder(fullPath);
-        
-        if (!response.success) {
-          throw new Error(`폴더 생성 실패: ${getErrorMessage(response)}`);
-        }
+        } else {
+          const fullPath = params.path 
+            ? `${params.path}/${params.name}`
+            : params.name;
+          
+          // 폴더 중복 검사 (재귀적으로 모든 노드 검사)
+          const checkDuplicateFolder = (nodes: FileNode[]): boolean => {
+            return nodes.some(node => {
+              if (node.path === fullPath && node.type === 'directory') return true;
+              return node.children ? checkDuplicateFolder(node.children) : false;
+            });
+          };
+          
+          if (checkDuplicateFolder(treeData)) {
+            throw new Error(`이미 같은 이름의 폴더가 존재합니다: "${params.name}"`);
+          }
+          
+          const response = await fileApi.createFolder(fullPath);
+          
+          if (!response.success) {
+            throw new Error(`폴더 생성 실패: ${getErrorMessage(response)}`);
+          }
 
-        fetchTree();
-        setSelectedFile(fullPath);
-        
-        // fetchTree가 완료된 후 새로 생성된 항목 표시 (약간의 지연)
-        setTimeout(() => {
-          console.log('새로 생성된 폴더 추가:', fullPath);
-          setNewlyCreatedItems(prev => {
-            const newSet = new Set([...prev, fullPath]);
-            console.log('newlyCreatedItems 업데이트 (폴더):', newSet);
-            return newSet;
-          });
-        }, 100);
-        
-        console.log('메인: 폴더 생성 성공');
-      }
-      console.log('메인: handleCreateFromModal 완료');
+          fetchTree();
+          setSelectedFile(fullPath);
+          
+          // fetchTree가 완료된 후 새로 생성된 항목 표시 (약간의 지연)
+          setTimeout(() => {
+            logger.debug('새로 생성된 폴더 추가', { fullPath });
+            setNewlyCreatedItems(prev => {
+              const newSet = new Set([...prev, fullPath]);
+              logger.debug('newlyCreatedItems 업데이트 (폴더)', { newSet: Array.from(newSet) });
+              return newSet;
+            });
+          }, 100);
+          
+          logger.info('폴더 생성 성공', { fullPath });
+        }
+        logger.info('handleCreateFromModal 완료');
+      }, {
+        operation: 'handleCreateFromModal',
+        component: 'WikiPage',
+        context: 'handleCreateFromModal'
+      });
+      
+      timer.end({ success: true });
     } catch (error) {
-      console.error('메인: handleCreateFromModal 에러:', error);
-      throw error; // 에러를 다시 throw하여 모달에서 처리할 수 있도록
+      timer.end({ success: false });
+      logger.error('파일/폴더 생성 중 오류', error);
+      throw error;
     }
-    // 성공 시에는 모달을 닫지 않음 - 모달 내부에서 성공/실패 처리
   };
 
   // 컨텍스트 메뉴 관련 상태
@@ -163,94 +174,133 @@ function WikiPage() {
   const contextMenuTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const fetchTree = async () => {
+    const timer = new PerformanceTimer('파일 트리 로드');
+    
     try {
-      const response = await filesApi.getFileTree();
-      if (response.success && response.data) {
-        setTreeData(response.data as FileNode[]);
-        
-        // 처음 로드할 때 모든 폴더를 확장된 상태로 설정
-        const getAllFolderPaths = (nodes: FileNode[], basePath = ''): string[] => {
-          const paths: string[] = [];
-          nodes.forEach(node => {
-            if (node.type === 'directory') {
-              const fullPath = basePath ? `${basePath}/${node.name}` : node.name;
-              paths.push(fullPath);
-              if (node.children) {
-                paths.push(...getAllFolderPaths(node.children, fullPath));
+      await safeAsync(async () => {
+        const response = await filesApi.getFileTree();
+        if (response.success && response.data) {
+          setTreeData(response.data as FileNode[]);
+          
+          // 처음 로드할 때 모든 폴더를 확장된 상태로 설정
+          const getAllFolderPaths = (nodes: FileNode[], basePath = ''): string[] => {
+            const paths: string[] = [];
+            nodes.forEach(node => {
+              if (node.type === 'directory') {
+                const fullPath = basePath ? `${basePath}/${node.name}` : node.name;
+                paths.push(fullPath);
+                if (node.children) {
+                  paths.push(...getAllFolderPaths(node.children, fullPath));
+                }
               }
-            }
-          });
-          return paths;
-        };
-        
-        setExpandedFolders(new Set(getAllFolderPaths(response.data as FileNode[])));
-      } else {
-        console.error('Failed to fetch tree structure');
-      }
+            });
+            return paths;
+          };
+          
+          setExpandedFolders(new Set(getAllFolderPaths(response.data as FileNode[])));
+          logger.info('파일 트리 로드 성공', { nodeCount: (response.data as FileNode[]).length });
+        } else {
+          throw new Error('파일 트리 구조 로드 실패');
+        }
+      }, {
+        operation: 'fetchTree',
+        component: 'WikiPage',
+        context: 'fetchTree'
+      });
+
+      timer.end({ success: true });
     } catch (error) {
-      console.error('Error fetching tree:', error);
+      timer.end({ success: false });
+      logger.error('파일 트리 로드 실패', error);
     }
   };
 
   // 이름 변경 함수
   const renameItem = async (oldPath: string, newName: string) => {
+    const timer = new PerformanceTimer('파일/폴더 이름 변경');
+    
     try {
-      // Windows와 Unix 경로 구분자 모두 처리
-      const normalizedOldPath = normalizePath(oldPath);
-      const pathParts = normalizedOldPath.split('/');
-      const parentPath = pathParts.slice(0, -1).join('/');
-      const oldFileName = pathParts[pathParts.length - 1];
-      
-      // 확장자 처리
-      const oldExtension = oldFileName.includes('.') ? oldFileName.split('.').pop() : '';
-      const newNameWithExtension = newName.includes('.') ? newName : (oldExtension ? `${newName}.${oldExtension}` : newName);
-      
-      const newPath = parentPath ? `${parentPath}/${newNameWithExtension}` : newNameWithExtension;
-      
-      console.log('이름 변경 시도:', { oldPath, normalizedOldPath, newName, newPath, parentPath, oldFileName, oldExtension, newNameWithExtension });
-      
-      const response = await fileApi.rename(oldPath, newPath);
+      await safeAsync(async () => {
+        // Windows와 Unix 경로 구분자 모두 처리
+        const normalizedOldPath = normalizePath(oldPath);
+        const pathParts = normalizedOldPath.split('/');
+        const parentPath = pathParts.slice(0, -1).join('/');
+        const oldFileName = pathParts[pathParts.length - 1];
+        
+        // 확장자 처리
+        const oldExtension = oldFileName.includes('.') ? oldFileName.split('.').pop() : '';
+        const newNameWithExtension = newName.includes('.') ? newName : (oldExtension ? `${newName}.${oldExtension}` : newName);
+        
+        const newPath = parentPath ? `${parentPath}/${newNameWithExtension}` : newNameWithExtension;
+        
+        logger.info('이름 변경 시도', { 
+          oldPath, 
+          normalizedOldPath, 
+          newName, 
+          newPath, 
+          parentPath, 
+          oldFileName, 
+          oldExtension, 
+          newNameWithExtension 
+        });
+        
+        const response = await fileApi.rename(oldPath, newPath);
 
-      if (response.success) {
-        console.log('이름 변경 성공');
-        
-        // 트리 새로고침
-        fetchTree();
-        
-        // 이름이 변경된 파일이 현재 선택된 파일이라면 경로 업데이트
-        if (selectedFile === oldPath) {
-          setSelectedFile(newPath);
-        }
-        
-        // 수정된 항목으로 추가
-        setUpdatedItems(prev => {
-          const newSet = new Set(prev).add(newPath);
-          console.log('updatedItems 업데이트 (이름 변경):', newSet);
-          return newSet;
-        });
-        
-        // 수정된 항목으로 스크롤 (약간의 지연 후)
-        setTimeout(() => {
-          const element = document.querySelector(`[data-file-path="${newPath}"]`);
-          if (element) {
-            element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (response.success) {
+          logger.info('이름 변경 성공', { oldPath, newPath });
+          
+          // 트리 새로고침
+          fetchTree();
+          
+          // 이름이 변경된 파일이 현재 선택된 파일이라면 경로 업데이트
+          if (selectedFile === oldPath) {
+            setSelectedFile(newPath);
           }
-        }, 100);
-        
-        // 성공 노티피케이션
-        console.log('노티피케이션 호출 시도');
-        addNotification({
-          type: 'success',
-          title: '이름 변경 완료',
-          message: `"${oldPath.split('/').pop()}"를 "${newName}"로 변경했습니다.`,
-          duration: 4000
-        });
-        console.log('노티피케이션 호출 완료');
-      } else {
-        throw new Error(`이름 변경 실패: ${getErrorMessage(response)}`);
-      }
+          
+          // 수정된 항목으로 추가
+          setUpdatedItems(prev => {
+            const newSet = new Set(prev).add(newPath);
+            logger.debug('updatedItems 업데이트 (이름 변경)', { newSet: Array.from(newSet) });
+            return newSet;
+          });
+          
+          // 수정된 항목으로 스크롤 (약간의 지연 후)
+          setTimeout(() => {
+            const element = document.querySelector(`[data-file-path="${newPath}"]`);
+            if (element) {
+              element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+          }, 100);
+          
+          // 성공 노티피케이션
+          logger.debug('노티피케이션 호출 시도');
+          addNotification({
+            type: 'success',
+            title: '이름 변경 완료',
+            message: `"${oldPath.split('/').pop()}"를 "${newName}"로 변경했습니다.`,
+            duration: 4000
+          });
+          logger.debug('노티피케이션 호출 완료');
+        } else {
+          throw new Error(`이름 변경 실패: ${getErrorMessage(response)}`);
+        }
+      }, {
+        operation: 'renameItem',
+        component: 'WikiPage',
+        context: 'renameItem'
+      });
+
+      timer.end({ 
+        success: true,
+        oldPath,
+        newName
+      });
     } catch (error) {
-      console.error('이름 변경 오류:', error);
+      timer.end({ 
+        success: false,
+        oldPath,
+        newName
+      });
       showError(`이름 변경 중 오류가 발생했습니다: ${error instanceof Error ? error.message : '알 수 없는 오류'}`);
     }
   };
@@ -281,16 +331,30 @@ function WikiPage() {
     document.addEventListener('mouseup', handleMouseUp);
   };
 
-  const loadFile = async (path: string) => {
-    const response = await fileApi.read(path);
-    if (response.success && response.data) {
-      setSelectedFile(path);
-      setContent(response.data as string);
-      setIsEditing(false);
-    } else {
-      console.error('파일 로드 실패:', getErrorMessage(response));
+  const loadFile = useCallback(async (path: string) => {
+    const timer = new PerformanceTimer('파일 로드');
+    
+    try {
+      logger.info('파일 로드 시도', { path });
+      const response = await fileApi.read(path);
+      
+      if (response.success && response.data) {
+        logger.info('파일 로드 성공', { path, contentLength: (response.data as string).length });
+        setSelectedFile(path);
+        setContent(response.data as string);
+        setIsEditing(false);
+      } else {
+        const errorMessage = getErrorMessage(response);
+        logger.error('파일 로드 실패', { path, error: errorMessage });
+        showError(`파일 로드 실패: ${errorMessage}`);
+      }
+    } catch (error) {
+      logger.error('파일 로드 중 오류', error, { path });
+      showError(`파일 로드 중 오류가 발생했습니다: ${error instanceof Error ? error.message : '알 수 없는 오류'}`);
+    } finally {
+      timer.end({ path });
     }
-  };
+  }, [showError]);
 
   // TreeComponent용 파일 선택 핸들러 (파일만 로드)
   const handleFileSelect = (path: string) => {
@@ -316,24 +380,25 @@ function WikiPage() {
   };
 
   const saveFile = async () => {
+    const timer = new PerformanceTimer('파일 저장');
+    
     try {
       if (!selectedFile) {
-        console.error('저장 실패: 선택된 파일이 없습니다');
-        return;
+        throw new Error('저장 실패: 선택된 파일이 없습니다');
       }
       
-      console.log('파일 저장 시도:', { selectedFile, contentLength: content.length });
+      logger.info('파일 저장 시도', { selectedFile, contentLength: content.length });
       const response = await fileApi.update(selectedFile, content);
-      console.log('API 응답:', response);
+      logger.debug('API 응답', { response });
       
       if (response.success) {
-        console.log('파일 저장 성공');
+        logger.info('파일 저장 성공', { selectedFile });
         
         // 편집된 파일을 수정된 항목으로 추가
         if (selectedFile) {
           setUpdatedItems(prev => {
             const newSet = new Set(prev).add(selectedFile);
-            console.log('updatedItems 업데이트 (파일 편집):', newSet);
+            logger.debug('updatedItems 업데이트 (파일 편집)', { newSet: Array.from(newSet) });
             return newSet;
           });
           
@@ -362,15 +427,18 @@ function WikiPage() {
           message: getErrorMessage(response),
           duration: 4000
         });
+        throw new Error(`파일 저장 실패: ${getErrorMessage(response)}`);
       }
     } catch (error) {
-      console.error('저장 중 오류:', error);
+      logger.error('파일 저장 중 오류', error);
       addNotification({
         type: 'error',
         title: '저장 중 오류',
         message: error instanceof Error ? error.message : '알 수 없는 오류',
         duration: 4000
       });
+    } finally {
+      timer.end({ selectedFile });
     }
   };
 
@@ -378,10 +446,15 @@ function WikiPage() {
   const deleteFileOrFolder = async (path: string) => {
     const fileName = path.split('/').pop() || path;
     if (confirm(`정말로 "${fileName}"를 삭제하시겠습니까?`)) {
+      const timer = new PerformanceTimer('파일/폴더 삭제');
+      
       try {
+        logger.info('파일/폴더 삭제 시도', { path, fileName });
         const response = await fileApi.delete(path);
         
         if (response.success) {
+          logger.info('파일/폴더 삭제 성공', { path, fileName });
+          
           if (selectedFile === path) {
             setSelectedFile(null);
             setContent('');
@@ -389,11 +462,15 @@ function WikiPage() {
           fetchTree();
           alert(`✅ "${fileName}" 삭제 완료!`);
         } else {
-          alert(`❌ 삭제 실패: ${getErrorMessage(response)}`);
+          const errorMessage = getErrorMessage(response);
+          logger.error('파일/폴더 삭제 실패', { path, fileName, error: errorMessage });
+          alert(`❌ 삭제 실패: ${errorMessage}`);
         }
       } catch (error) {
-        console.error('삭제 중 오류:', error);
+        logger.error('파일/폴더 삭제 중 오류', error, { path, fileName });
         alert(`💥 삭제 중 오류: ${error instanceof Error ? error.message : '알 수 없는 오류'}`);
+      } finally {
+        timer.end({ path, fileName });
       }
     }
   };
@@ -749,7 +826,7 @@ function WikiPage() {
         loadFile(readme.path);
       }
     }
-  }, [treeData, selectedFile]);
+  }, [treeData, selectedFile, loadFile]);
 
   // 컨텍스트 메뉴 외부 클릭시 닫기
   useEffect(() => {

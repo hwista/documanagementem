@@ -6,6 +6,7 @@ import TreeComponent from './TreeComponent';
 import MessageModal from './MessageModal';
 import { useMessage } from '@/hooks/useMessage';
 import { normalizePath } from '@/utils/pathUtils';
+import { logger } from '@/utils/errorUtils';
 
 interface CreateFileModalProps {
   isOpen: boolean;
@@ -68,15 +69,19 @@ export default function CreateFileModal({
 
   // showSuccessModal 상태 변화 추적
   useEffect(() => {
-    console.log('showSuccessModal 상태 변화:', showSuccessModal);
+    logger.debug('showSuccessModal 상태 변화', { showSuccessModal });
   }, [showSuccessModal]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async () => {
-    console.log('=== handleSubmit 시작 ===');
-    console.log('fileName:', fileName);
-    console.log('isDuplicate:', isDuplicate);
+    logger.info('CreateFileModal handleSubmit 시작', {
+      fileName,
+      isDuplicate,
+      currentMode,
+      selectedExtension,
+      currentPath
+    });
     
     if (!fileName.trim()) {
       showError('파일명을 입력해주세요.');
@@ -89,7 +94,8 @@ export default function CreateFileModal({
     }
 
     try {
-      console.log('모달: onConfirm 호출 시작');
+      logger.info('파일/폴더 생성 시작', { fileName, currentMode, selectedExtension, currentPath });
+      
       await onConfirm({
         name: fileName,
         extension: currentMode === 'folder' ? '' : selectedExtension,
@@ -97,26 +103,32 @@ export default function CreateFileModal({
         type: currentMode
       });
 
-      console.log('모달: onConfirm 성공, 성공 모달 표시');
-      console.log('showSuccessModal 상태 변경 전:', showSuccessModal);
+      logger.info('파일/폴더 생성 성공, 성공 모달 표시');
+      logger.debug('showSuccessModal 상태 변경 전', { showSuccessModal });
       
       // 성공 시 성공 모달 표시
       const itemType = currentMode === 'file' ? '파일' : '폴더';
       const createdPath = currentPath ? `${currentPath}/${fullFileName}` : fullFileName;
       const message = `${itemType} "${createdPath}"이(가) 성공적으로 생성되었습니다.`;
       
-      console.log('설정할 성공 메시지:', message);
+      logger.debug('설정할 성공 메시지', { message });
       setSuccessMessage(message);
       setShowSuccessModal(true);
       
-      console.log('showSuccessModal 상태 변경 후: true');
+      logger.debug('showSuccessModal 상태 변경 후: true');
       
       // 입력 필드 초기화 (연속 작업 준비)
       setFileName('');
       setSelectedExtension('md');
       
     } catch (error) {
-      console.log('모달: onConfirm 실패:', error);
+      logger.error('파일/폴더 생성 실패', error, { 
+        fileName, 
+        currentMode, 
+        selectedExtension, 
+        currentPath 
+      });
+      
       // 실패 시 메시지 모달 표시하고 모달 유지
       const errorDetails = error instanceof Error 
         ? `Error: ${error.name}\nMessage: ${error.message}\nStack: ${error.stack || 'No stack trace available'}`
@@ -127,23 +139,23 @@ export default function CreateFileModal({
       });
     }
     
-    console.log('=== handleSubmit 종료 ===');
+    logger.info('CreateFileModal handleSubmit 종료');
   };
 
   const handleContinueWork = () => {
-    console.log('계속 작업하기 클릭');
+    logger.debug('계속 작업하기 클릭');
     setShowSuccessModal(false);
     // 모달은 열린 상태로 유지되어 연속 작업 가능
   };
 
   const handleFinishWork = () => {
-    console.log('작업 종료 클릭');
+    logger.debug('작업 종료 클릭');
     setShowSuccessModal(false);
     onClose();
   };
 
   const handleClose = () => {
-    console.log('모달 닫기 (X 버튼)');
+    logger.debug('모달 닫기 (X 버튼)');
     onClose();
   };
 
@@ -166,16 +178,14 @@ export default function CreateFileModal({
         // 노드 경로도 정규화
         const normalizedNodePath = normalizePath(node.path);
         
-        // 디버깅용 로그 (개발 환경에서만)
-        if (process.env.NODE_ENV === 'development') {
-          console.log('Checking:', {
-            targetPath: normalizedFullPath,
-            nodePath: normalizedNodePath,
-            nodeType: node.type,
-            targetType: currentMode,
-            match: normalizedNodePath === normalizedFullPath && node.type === currentMode
-          });
-        }
+        // 디버깅용 로그
+        logger.debug('중복 검사', {
+          targetPath: normalizedFullPath,
+          nodePath: normalizedNodePath,
+          nodeType: node.type,
+          targetType: currentMode,
+          match: normalizedNodePath === normalizedFullPath && node.type === currentMode
+        });
         
         if (normalizedNodePath === normalizedFullPath && node.type === currentMode) return true;
         return node.children ? checkInNodes(node.children) : false;
