@@ -1,8 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-
-export type MessageType = 'success' | 'error' | 'warning' | 'confirm' | 'info';
+import type { MessageType } from '@/types';
 
 interface MessageModalProps {
   isOpen: boolean;

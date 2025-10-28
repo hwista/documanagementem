@@ -14,13 +14,7 @@ import { normalizePath } from '@/utils/pathUtils';
 import { isMarkdownFile } from '@/utils/fileUtils';
 import { fileApi, filesApi, getErrorMessage } from '@/utils/apiClient';
 import { logger, safeAsync, PerformanceTimer } from '@/utils/errorUtils';
-
-interface FileNode {
-  name: string;
-  type: 'file' | 'directory';
-  path: string;
-  children?: FileNode[];
-}
+import type { FileNode } from '@/types';
 
 function WikiPage() {
   // 상태 관리

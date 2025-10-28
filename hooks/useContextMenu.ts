@@ -1,6 +1,6 @@
 'use client';
 import { useState, useRef, useCallback } from 'react';
-import { ContextMenuState, FileNode } from '@/types/wiki';
+import { ContextMenuState, FileNode } from '@/types';
 
 export const useContextMenu = () => {
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);

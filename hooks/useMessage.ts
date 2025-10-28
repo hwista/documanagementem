@@ -1,23 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { MessageType } from '@/components/MessageModal';
-
-interface MessageConfig {
-  type: MessageType;
-  title?: string;
-  message: string;
-  details?: string;
-  confirmText?: string;
-  cancelText?: string;
-  showCancel?: boolean;
-  onConfirm?: () => void;
-  onCancel?: () => void;
-}
-
-interface MessageState extends MessageConfig {
-  isOpen: boolean;
-}
+import type { MessageConfig, MessageState } from '@/types';
 
 export const useMessage = () => {
   const [messageState, setMessageState] = useState<MessageState>({

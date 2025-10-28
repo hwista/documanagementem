@@ -1,6 +1,6 @@
 'use client';
 import React, { memo } from 'react';
-import { ContextMenuState, FileType } from '@/types/wiki';
+import { ContextMenuState, FileType } from '@/types';
 import { logger } from '@/utils/errorUtils';
 
 interface ContextMenuProps {

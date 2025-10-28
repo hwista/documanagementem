@@ -3,13 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
 import { normalizePath } from '@/utils/pathUtils';
 import { logger } from '@/utils/errorUtils';
-
-interface FileNode {
-  name: string;
-  type: 'file' | 'directory';
-  path: string;
-  children?: FileNode[];
-}
+import type { FileNode } from '@/types';
 
 interface TreeComponentProps {
   // 트리 데이터와 기본 동작

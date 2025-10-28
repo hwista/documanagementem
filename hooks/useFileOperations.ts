@@ -1,6 +1,6 @@
 'use client';
 import { useState, useCallback } from 'react';
-import { FileNode, FileType } from '@/types/wiki';
+import { FileNode, FileType } from '@/types';
 import { filesApi, fileApi, getErrorMessage } from '@/utils/apiClient';
 import { logger, PerformanceTimer } from '@/utils/errorUtils';
 

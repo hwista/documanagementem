@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { FileNode } from '../types/wiki';
+import { FileNode } from '@/types';
 import TreeComponent from './TreeComponent';
 import MessageModal from './MessageModal';
 import { useMessage } from '@/hooks/useMessage';
