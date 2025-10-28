@@ -1,6 +1,7 @@
 'use client';
 import { useState, useCallback } from 'react';
 import { FileNode, FileType } from '@/types/wiki';
+import { filesApi, fileApi, getErrorMessage } from '@/utils/apiClient';
 
 export const useFileOperations = () => {
   const [treeData, setTreeData] = useState<FileNode[]>([]);
@@ -11,10 +12,11 @@ export const useFileOperations = () => {
 
   const fetchTree = useCallback(async () => {
     try {
-      const response = await fetch('/api/files');
-      if (response.ok) {
-        const data = await response.json();
-        setTreeData(data);
+      const response = await filesApi.getFileTree();
+      if (response.success && response.data) {
+        setTreeData(response.data as FileNode[]);
+      } else {
+        console.error('파일 트리 로드 실패:', getErrorMessage(response));
       }
     } catch (error) {
       console.error('파일 트리 로드 중 오류:', error);
@@ -23,17 +25,14 @@ export const useFileOperations = () => {
 
   const loadFile = useCallback(async (filePath: string) => {
     try {
-      const response = await fetch('/api/file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'read', path: filePath }),
-      });
+      const response = await fileApi.read(filePath);
       
-      if (response.ok) {
-        const data = await response.json();
-        setContent(data.content);
+      if (response.success && response.data) {
+        setContent(response.data as string);
         setSelectedFile(filePath);
         setIsEditing(false);
+      } else {
+        console.error('파일 로드 실패:', getErrorMessage(response));
       }
     } catch (error) {
       console.error('파일 로드 중 오류:', error);
@@ -44,14 +43,12 @@ export const useFileOperations = () => {
     if (!selectedFile) return;
     
     try {
-      const response = await fetch('/api/file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'write', path: selectedFile, content }),
-      });
+      const response = await fileApi.update(selectedFile, content);
       
-      if (response.ok) {
+      if (response.success) {
         setIsEditing(false);
+      } else {
+        console.error('파일 저장 실패:', getErrorMessage(response));
       }
     } catch (error) {
       console.error('파일 저장 중 오류:', error);
@@ -74,13 +71,9 @@ export const useFileOperations = () => {
                           selectedFileType === 'css' ? '/* CSS 파일 */\n\n' : '';
     
     try {
-      const response = await fetch('/api/file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'write', path: fullPath, content: defaultContent }),
-      });
+      const response = await fileApi.create(fullPath, defaultContent);
       
-      if (response.ok) {
+      if (response.success) {
         fetchTree();
       } else {
         alert('파일 생성에 실패했습니다.');
@@ -94,17 +87,12 @@ export const useFileOperations = () => {
     const fullPath = parentPath ? `${parentPath}/${folderName}` : folderName;
     
     try {
-      const response = await fetch('/api/file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'createFolder', path: fullPath }),
-      });
+      const response = await fileApi.createFolder(fullPath);
       
-      if (response.ok) {
+      if (response.success) {
         fetchTree();
       } else {
-        const errorText = await response.text();
-        alert(`폴더 생성에 실패했습니다: ${errorText}`);
+        alert(`폴더 생성에 실패했습니다: ${getErrorMessage(response)}`);
       }
     } catch (error) {
       console.error('폴더 생성 중 오류:', error);
@@ -115,13 +103,9 @@ export const useFileOperations = () => {
   const deleteFileOrFolder = async (path: string) => {
     if (confirm(`정말로 "${path}"를 삭제하시겠습니까?`)) {
       try {
-        const response = await fetch('/api/file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'delete', path }),
-        });
+        const response = await fileApi.delete(path);
         
-        if (response.ok) {
+        if (response.success) {
           fetchTree();
           // 삭제된 파일이 현재 선택된 파일이면 선택 해제
           if (selectedFile === path) {
@@ -129,8 +113,7 @@ export const useFileOperations = () => {
             setContent('');
           }
         } else {
-          const errorText = await response.text();
-          alert(`삭제에 실패했습니다: ${errorText}`);
+          alert(`삭제에 실패했습니다: ${getErrorMessage(response)}`);
         }
       } catch (error) {
         console.error('삭제 중 오류:', error);
