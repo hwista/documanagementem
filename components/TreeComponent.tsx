@@ -74,14 +74,25 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
   const expandedFolders = externalExpandedFolders || internalExpandedFolders;
   const setExpandedFolders = onExpandedFoldersChange || setInternalExpandedFolders;
 
-  // 자동 스크롤 기능 - 선택된 파일로 스크롤
+  // 자동 스크롤 기능 - 새로 생성된 항목이나 선택된 파일로 스크롤
   useEffect(() => {
+    // 새로 생성된 항목이 있는지 확인
+    const newlyCreatedArray = Array.from(newlyCreatedItems);
+    const targetPath = newlyCreatedArray.length > 0 
+      ? newlyCreatedArray[newlyCreatedArray.length - 1] // 가장 최근 생성된 항목
+      : selectedFile;
+
     if (process.env.NODE_ENV === 'development') {
-      console.log('스크롤 체크:', { selectedFile, isNewlyCreated: selectedFile ? newlyCreatedItems.has(selectedFile) : false });
+      console.log('스크롤 체크:', { 
+        targetPath, 
+        selectedFile,
+        newlyCreatedCount: newlyCreatedArray.length,
+        isNewlyCreated: targetPath ? newlyCreatedItems.has(targetPath) : false 
+      });
     }
     
-    if (selectedFile && newlyCreatedItems.has(selectedFile)) {
-      logger.debug('자동 스크롤 시도', { selectedFile });
+    if (targetPath && (newlyCreatedItems.has(targetPath) || targetPath === selectedFile)) {
+      logger.debug('자동 스크롤 시도', { targetPath });
       
       // DOM 요소가 렌더링될 때까지 잠시 대기
       const scrollToElement = () => {
@@ -90,7 +101,7 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
         let targetElement = null;
         
         console.log('전체 data-file-path 요소 개수:', allElements.length);
-        console.log('찾는 경로:', selectedFile);
+        console.log('찾는 경로:', targetPath);
         
         // 모든 요소를 순회하여 정확한 경로 매칭 (경로 구분자 정규화)
         for (const element of allElements) {
@@ -99,15 +110,15 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
           
           // 경로 구분자를 정규화하여 비교 (\ 또는 /를 통일)
           const normalizedFilePath = normalizePath(filePath || '');
-          const normalizedSelectedFile = normalizePath(selectedFile);
+          const normalizedTargetPath = normalizePath(targetPath);
           
-          if (normalizedFilePath === normalizedSelectedFile) {
+          if (normalizedFilePath === normalizedTargetPath) {
             targetElement = element;
             console.log('매칭된 요소 발견! (정규화된 경로)');
             console.log('DOM 경로:', filePath);
-            console.log('찾는 경로:', selectedFile);
+            console.log('찾는 경로:', targetPath);
             console.log('정규화된 DOM 경로:', normalizedFilePath);
-            console.log('정규화된 찾는 경로:', normalizedSelectedFile);
+            console.log('정규화된 찾는 경로:', normalizedTargetPath);
             break;
           }
         }
@@ -136,7 +147,7 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
         }, 100);
       }
     }
-  }, [selectedFile, newlyCreatedItems]);
+  }, [selectedFile, newlyCreatedItems, updatedItems]);
 
   // 초기 확장 상태 설정
   useEffect(() => {

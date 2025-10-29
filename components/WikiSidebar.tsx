@@ -84,6 +84,7 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
     // 이전 타이머 정리
     if (contextMenuTimeoutRef.current) {
       clearTimeout(contextMenuTimeoutRef.current);
+      contextMenuTimeoutRef.current = null;
     }
 
     const menuType = node 
@@ -97,15 +98,10 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
       target: node,
       type: menuType as 'file' | 'folder' | 'empty',
       id: menuId,
-      isRendering: true
+      isRendering: false
     };
 
     setContextMenu(newContextMenu);
-    
-    // 렌더링 플래그 제거
-    contextMenuTimeoutRef.current = setTimeout(() => {
-      setContextMenu(null);
-    }, 100);
 
     logger.debug('컨텍스트 메뉴 표시', { menuId, type: newContextMenu.type });
   }, [setContextMenu]);
