@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useCallback } from 'react';
+import React from 'react';
 import { WikiProvider } from '@/contexts/WikiContext';
 import { NotificationProvider } from '@/contexts/NotificationContext';
 import NotificationContainer from '@/components/NotificationContainer';
@@ -8,36 +8,15 @@ import WikiSidebar from '@/components/WikiSidebar';
 import WikiEditor from '@/components/WikiEditor';
 import WikiModals from '@/components/WikiModals';
 import { WikiAppProps } from '@/types/components';
+import { useResize } from '@/hooks/useResize';
 
 const WikiApp: React.FC<WikiAppProps> = ({ className = '' }) => {
-  // 레이아웃 상태
-  const [sidebarWidth, setSidebarWidth] = useState(320);
-  const [isResizing, setIsResizing] = useState(false);
-  
-  // 리사이즈 관련 ref
-  const resizerRef = useRef<HTMLDivElement>(null);
-
-  // 사이드바 리사이즈 핸들러
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    setIsResizing(true);
-
-    const handleMouseMove = (e: MouseEvent) => {
-      const newWidth = e.clientX;
-      if (newWidth >= 200 && newWidth <= 600) {
-        setSidebarWidth(newWidth);
-      }
-    };
-
-    const handleMouseUp = () => {
-      setIsResizing(false);
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
-    };
-
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
-  }, []);
+  // 사이드바 리사이즈 훅 (초기 너비 320)
+  const { size: sidebarWidth, isResizing, resizerProps } = useResize({
+    initial: 320,
+    min: 200,
+    max: 600
+  });
 
   return (
     <NotificationProvider>
@@ -53,11 +32,10 @@ const WikiApp: React.FC<WikiAppProps> = ({ className = '' }) => {
 
           {/* 리사이저 */}
           <div
-            ref={resizerRef}
             className={`w-1 bg-gray-200 cursor-col-resize hover:bg-gray-300 transition-colors ${
               isResizing ? 'bg-blue-400' : ''
             }`}
-            onMouseDown={handleMouseDown}
+            {...resizerProps}
           />
 
           {/* 메인 에디터 영역 */}

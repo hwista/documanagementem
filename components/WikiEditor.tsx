@@ -12,6 +12,7 @@ import { useWikiContext } from '@/contexts/WikiContext';
 import { logger } from '@/utils/errorUtils';
 import { isMarkdownFile } from '@/utils/fileUtils';
 import { WikiEditorProps } from '@/types/components';
+import { useEditor } from '@/hooks/useEditor';
 
 const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
   const {
@@ -26,50 +27,44 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
     refreshFileMetadata
   } = useWikiContext();
 
-  // 로컬 상태
-  const [localContent, setLocalContent] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
-  const [autoSaveEnabled, setAutoSaveEnabled] = useState(false); // 자동 저장 토글 상태
+  // 훅 기반 에디터 상태
+  const {
+    content: editorContent,
+    updateContent,
+    resetContent,
+    hasUnsavedChanges,
+    isAutoSaveEnabled: autoSaveEnabled,
+    setAutoSaveEnabled,
+    lastSaveTime,
+    autoSaveCountdown,
+    isSaving,
+  save,
+    markAsSaved
+  } = useEditor(content, {
+    onSave: async (c: string) => {
+      if (!selectedFile) return;
+      await contextSaveFile(selectedFile, c);
+    },
+    onAutoSave: async (c: string) => {
+      if (!selectedFile) return;
+      await contextSaveFileKeepEditing(selectedFile, c);
+      await refreshFileMetadata(selectedFile);
+      showNotification('자동 저장 완료', 'success');
+    }
+  });
+
   const [showPreviewModal, setShowPreviewModal] = useState(false); // 미리보기 모달 상태
-  const [lastSaveTime, setLastSaveTime] = useState<Date | null>(null); // 마지막 저장 시간
-  const [autoSaveCountdown, setAutoSaveCountdown] = useState(0); // 자동 저장 카운트다운
   
   // 모달 상태
   const [showLinkModal, setShowLinkModal] = useState(false);
   const [showImageModal, setShowImageModal] = useState(false);
   
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const autosaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
   
-  // 자동저장을 위한 최신 상태 ref
-  const autoSaveEnabledRef = useRef(autoSaveEnabled);
-  const hasUnsavedChangesRef = useRef(hasUnsavedChanges);
-  const selectedFileRef = useRef(selectedFile);
-  const isEditingRef = useRef(isEditing);
-  const localContentRef = useRef(localContent);
-  
-  // ref 업데이트
+  // 파일 내용 변경 시 에디터 리셋
   useEffect(() => {
-    autoSaveEnabledRef.current = autoSaveEnabled;
-  }, [autoSaveEnabled]);
-  
-  useEffect(() => {
-    hasUnsavedChangesRef.current = hasUnsavedChanges;
-  }, [hasUnsavedChanges]);
-  
-  useEffect(() => {
-    selectedFileRef.current = selectedFile;
-  }, [selectedFile]);
-  
-  useEffect(() => {
-    isEditingRef.current = isEditing;
-  }, [isEditing]);
-  
-  useEffect(() => {
-    localContentRef.current = localContent;
-  }, [localContent]);
+    resetContent(content);
+  }, [content, resetContent]);
 
   // 상태 변화 로깅
   useEffect(() => {
@@ -83,145 +78,34 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
 
   // 파일 내용이 변경될 때 로컬 상태 동기화
   useEffect(() => {
-    setLocalContent(content);
-    setHasUnsavedChanges(false);
-    
-    console.log('📄 파일 로드:', { 
-      selectedFile, 
-      contentLength: content.length,
-      fileMetadata: fileMetadata
-    });
-    
-    // 파일이 로드될 때 마지막 저장 시간을 파일의 수정 시간으로 설정
-    if (selectedFile && fileMetadata.modifiedAt) {
-      console.log('⏰ 마지막 저장 시간 설정:', fileMetadata.modifiedAt);
-      setLastSaveTime(fileMetadata.modifiedAt);
-    }
-  }, [content, selectedFile, fileMetadata]);
+    console.log('📄 파일 로드(훅):', { selectedFile, length: content.length });
+  }, [content, selectedFile]);
 
   // 선택된 파일이 변경될 때 편집 모드 해제
   useEffect(() => {
     if (selectedFile) {
       setIsEditing(false);
-      setHasUnsavedChanges(false);
+      // hasUnsavedChanges는 이제 useEditor 훅에서 관리되므로 여기서 설정할 필요 없음
     }
   }, [selectedFile, setIsEditing]);
 
   // 파일 저장 함수 (편집 모드 종료)
-  const saveFile = useCallback(async (contentToSave?: string) => {
+  const saveFile = useCallback(async () => {
     if (!selectedFile) {
       showNotification('저장 실패: 선택된 파일이 없습니다', 'error');
       return;
     }
-    
-    const saveContent = contentToSave || localContent;
-    setIsSaving(true);
-    
     try {
-      await contextSaveFile(selectedFile, saveContent);
-      
-      // 로컬 상태 업데이트
-      setHasUnsavedChanges(false);
-      setLastSaveTime(new Date()); // 마지막 저장 시간 업데이트
-      
-      // 편집 모드 종료
+      await save();
       setIsEditing(false);
-      
-      logger.info('파일 저장 성공 (편집 모드 종료)', { selectedFile });
       showNotification('저장 완료', 'success');
-    } catch (error) {
-      logger.error('파일 저장 중 오류', error);
-      // Context에서 이미 에러 알림을 표시하므로 여기서는 로그만
-    } finally {
-      setIsSaving(false);
+    } catch (e) {
+      logger.error('파일 저장 실패', e);
     }
-  }, [selectedFile, localContent, contextSaveFile, showNotification, setIsEditing]);
+  }, [selectedFile, save, setIsEditing, showNotification]);
 
   // 자동 저장 함수 (30초 간격, 편집 모드 유지, 카운트다운 포함)
-  const scheduleAutosave = useCallback(() => {
-    // 기존 타이머 정리
-    if (autosaveTimeoutRef.current) {
-      clearTimeout(autosaveTimeoutRef.current);
-    }
-    if (countdownIntervalRef.current) {
-      clearInterval(countdownIntervalRef.current);
-    }
-
-    // 자동저장이 비활성화된 경우 리턴
-    if (!autoSaveEnabledRef.current) {
-      setAutoSaveCountdown(0);
-      return;
-    }
-
-    // 카운트다운 시작
-    setAutoSaveCountdown(30);
-    
-    // 1초마다 카운트다운 업데이트
-    countdownIntervalRef.current = setInterval(() => {
-      setAutoSaveCountdown(prev => {
-        if (prev <= 1) {
-          clearInterval(countdownIntervalRef.current!);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    // 30초 후 자동 저장 실행
-    autosaveTimeoutRef.current = setTimeout(async () => {
-      setAutoSaveCountdown(0);
-      
-      // 최신 상태를 ref에서 확인 (디버깅 로그 추가)
-      const currentStates = {
-        hasUnsavedChanges: hasUnsavedChangesRef.current,
-        selectedFile: selectedFileRef.current,
-        isEditing: isEditingRef.current,
-        autoSaveEnabled: autoSaveEnabledRef.current
-      };
-      
-      console.log('🤖 자동저장 타이머 실행 - 현재 상태:', currentStates);
-      
-      const shouldSave = hasUnsavedChangesRef.current && 
-                        selectedFileRef.current && 
-                        isEditingRef.current;
-      
-      console.log('🤖 자동저장 실행 여부:', shouldSave);
-      
-      if (shouldSave) {
-        try {
-          console.log('🤖 자동 저장 시작', { file: selectedFileRef.current });
-          logger.info('자동 저장 실행', { file: selectedFileRef.current });
-          
-          await contextSaveFileKeepEditing(selectedFileRef.current!, localContentRef.current);
-          
-          // 상태 업데이트
-          setHasUnsavedChanges(false);
-          setLastSaveTime(new Date());
-          
-          // 파일 메타데이터 새로고침
-          await refreshFileMetadata(selectedFileRef.current!);
-          
-          showNotification('자동 저장 완료', 'success');
-          
-          console.log('🤖 자동 저장 성공', { file: selectedFileRef.current });
-          logger.info('자동 저장 성공', { file: selectedFileRef.current });
-        } catch (error) {
-          console.error('🤖 자동 저장 실패:', error);
-          logger.error('자동 저장 중 오류', error);
-          showNotification('자동 저장 실패', 'error');
-        }
-      } else {
-        console.log('🤖 자동저장 조건 불충족 - 저장하지 않음');
-      }
-      
-      // 자동저장이 여전히 활성화된 상태라면 다음 사이클 시작
-      setTimeout(() => {
-        if (autoSaveEnabledRef.current) {
-          scheduleAutosave();
-        }
-      }, 100);
-    }, 30000);
-  }, [contextSaveFileKeepEditing, showNotification, refreshFileMetadata]);
+  // (스케줄러 간소화) useEditor 내부 타이머에 의존, 별도 scheduleAutosave 제거
 
   // 임시 저장 함수 (편집 모드 유지)
   const tempSave = useCallback(async () => {
@@ -229,49 +113,22 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
       showNotification('저장 실패: 선택된 파일이 없습니다', 'error');
       return;
     }
-    
-    setIsSaving(true);
-    
     try {
-      await contextSaveFileKeepEditing(selectedFile, localContent);
-      setHasUnsavedChanges(false);
-      setLastSaveTime(new Date()); // 마지막 저장 시간 업데이트
-      
-      // 파일 메타데이터 새로고침
+      await contextSaveFileKeepEditing(selectedFile, editorContent);
+      markAsSaved();
       await refreshFileMetadata(selectedFile);
-      
       showNotification('임시 저장 완료 (편집 계속)', 'success');
       logger.info('임시 저장 성공 (편집 모드 유지)', { selectedFile });
-      // 편집 모드는 유지됨 - setIsEditing(false) 호출하지 않음
     } catch (error) {
       logger.error('임시 저장 중 오류', error);
       showNotification('임시 저장 실패', 'error');
-    } finally {
-      setIsSaving(false);
     }
-  }, [selectedFile, localContent, contextSaveFileKeepEditing, showNotification, refreshFileMetadata]);
+  }, [selectedFile, editorContent, contextSaveFileKeepEditing, markAsSaved, refreshFileMetadata, showNotification]);
 
   // 내용 변경 핸들러
   const handleContentChange = useCallback((newContent: string) => {
-    setLocalContent(newContent);
-    
-    // 변경사항이 있는지 확인
-    const hasChanges = newContent !== content;
-    setHasUnsavedChanges(hasChanges);
-    
-    console.log('📝 내용 변경:', { 
-      hasChanges, 
-      autoSaveEnabled, 
-      originalLength: content.length, 
-      newLength: newContent.length 
-    });
-    
-    // 변경사항이 있고 자동 저장이 활성화된 경우 스케줄링 재시작
-    if (hasChanges && autoSaveEnabled) {
-      console.log('📝 자동저장 스케줄링 재시작 (내용 변경으로 인해)');
-      scheduleAutosave();
-    }
-  }, [content, autoSaveEnabled, scheduleAutosave]);
+    updateContent(newContent);
+  }, [updateContent]);
 
   // 링크 삽입 핸들러
   const handleInsertLink = useCallback(() => {
@@ -290,8 +147,8 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
 
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    const beforeText = localContent.substring(0, start);
-    const afterText = localContent.substring(end);
+  const beforeText = editorContent.substring(0, start);
+  const afterText = editorContent.substring(end);
     
     const linkMarkdown = `[${text}](${url})`;
     const newContent = beforeText + linkMarkdown + afterText;
@@ -304,7 +161,7 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
       textarea.setSelectionRange(newPosition, newPosition);
       textarea.focus();
     }, 0);
-  }, [localContent, handleContentChange]);
+  }, [editorContent, handleContentChange]);
 
   // 이미지 삽입 완료 핸들러
   const handleImageInsert = useCallback((alt: string, url: string) => {
@@ -313,8 +170,8 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
 
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    const beforeText = localContent.substring(0, start);
-    const afterText = localContent.substring(end);
+  const beforeText = editorContent.substring(0, start);
+  const afterText = editorContent.substring(end);
     
     const imageMarkdown = `![${alt}](${url})`;
     const newContent = beforeText + imageMarkdown + afterText;
@@ -327,30 +184,15 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
       textarea.setSelectionRange(newPosition, newPosition);
       textarea.focus();
     }, 0);
-  }, [localContent, handleContentChange]);
+  }, [editorContent, handleContentChange]);
 
   // 자동저장 토글 변경 시 즉시 카운트다운 시작
   useEffect(() => {
-    console.log('🔄 자동저장 토글 변경:', { autoSaveEnabled });
-    
-    if (autoSaveEnabled) {
-      // 자동저장이 활성화되면 즉시 새로운 30초 사이클 시작
-      console.log('🔄 자동저장 활성화 - 30초 사이클 시작');
-      scheduleAutosave();
-    } else {
-      // 자동저장 비활성화 시 모든 타이머 정리 및 카운트다운 초기화
-      console.log('🔄 자동저장 비활성화 - 타이머 정리');
-      setAutoSaveCountdown(0);
-      if (autosaveTimeoutRef.current) {
-        clearTimeout(autosaveTimeoutRef.current);
-        autosaveTimeoutRef.current = null;
-      }
-      if (countdownIntervalRef.current) {
-        clearInterval(countdownIntervalRef.current);
-        countdownIntervalRef.current = null;
-      }
+    // 변경 감지시 자동 저장 스케줄 (간소화 버전)
+    if (autoSaveEnabled && hasUnsavedChanges && isEditing) {
+      // 30초 카운트다운은 훅에서 관리
     }
-  }, [autoSaveEnabled, scheduleAutosave]);
+  }, [autoSaveEnabled, hasUnsavedChanges, isEditing]);
 
   // 편집 모드 토글
   const toggleEditMode = useCallback(() => {
@@ -360,8 +202,7 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
       // 저장하지 않은 변경사항이 있으면 확인
       if (confirm('저장하지 않은 변경사항이 있습니다. 정말로 편집을 취소하시겠습니까?')) {
         console.log('📝 편집 취소 확인됨');
-        setLocalContent(content); // 원래 내용으로 되돌리기
-        setHasUnsavedChanges(false);
+  resetContent(content); // 원래 내용으로 되돌리기 및 히스토리 리셋
         setIsEditing(false);
       }
     } else {
@@ -375,7 +216,7 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
         }, 100);
       }
     }
-  }, [isEditing, hasUnsavedChanges, content, setIsEditing]);
+  }, [isEditing, hasUnsavedChanges, content, setIsEditing, resetContent]);
 
   // 키보드 단축키 처리
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
@@ -395,24 +236,14 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
   // 컴포넌트 언마운트 시 타이머 정리
   useEffect(() => {
     return () => {
-      if (autosaveTimeoutRef.current) {
-        clearTimeout(autosaveTimeoutRef.current);
-      }
-      if (countdownIntervalRef.current) {
-        clearInterval(countdownIntervalRef.current);
-      }
+      // useEditor가 내부적으로 타이머를 관리하므로 여기서는 별도 정리 불필요
     };
   }, []);
 
   // 컴포넌트 언마운트 시 타이머 정리
   useEffect(() => {
     return () => {
-      if (autosaveTimeoutRef.current) {
-        clearTimeout(autosaveTimeoutRef.current);
-      }
-      if (countdownIntervalRef.current) {
-        clearInterval(countdownIntervalRef.current);
-      }
+      // cleanup placeholder
     };
   }, []);
 
@@ -507,8 +338,7 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
                   onClick={() => {
                     if (hasUnsavedChanges) {
                       if (confirm('저장하지 않은 변경사항이 있습니다. 정말로 편집을 취소하시겠습니까?')) {
-                        setLocalContent(content);
-                        setHasUnsavedChanges(false);
+                        resetContent(content);
                         setIsEditing(false);
                       }
                     } else {
@@ -558,7 +388,7 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
             {/* 텍스트 에디터 */}
             <textarea
               ref={textareaRef}
-              value={localContent}
+              value={editorContent}
               onChange={(e) => handleContentChange(e.target.value)}
               className="flex-1 w-full p-4 border-none outline-none resize-none font-mono text-sm"
               placeholder="내용을 입력하세요..."
@@ -570,12 +400,12 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
             {isMarkdownFile(selectedFile) ? (
               <div className="prose prose-sm max-w-none p-4">
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {localContent || content}
+                  {editorContent || content}
                 </ReactMarkdown>
               </div>
             ) : (
               <pre className="p-4 text-sm font-mono whitespace-pre-wrap">
-                {localContent || content}
+                {editorContent || content}
               </pre>
             )}
           </div>
@@ -588,9 +418,9 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
           <div className="flex justify-between items-center">
             {/* 왼쪽: 기본 파일 정보 (공통) */}
             <div className="flex items-center gap-3">
-              <span className="font-medium">라인: {localContent.split('\n').length}</span>
+              <span className="font-medium">라인: {editorContent.split('\n').length}</span>
               <span className="text-gray-400">•</span>
-              <span className="font-medium">문자: {localContent.length}</span>
+              <span className="font-medium">문자: {editorContent.length}</span>
               
               {fileMetadata.createdAt && (
                 <>
@@ -692,12 +522,12 @@ const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
               {isMarkdownFile(selectedFile || '') ? (
                 <div className="prose prose-sm max-w-none">
                   <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                    {localContent}
+                    {editorContent}
                   </ReactMarkdown>
                 </div>
               ) : (
                 <pre className="text-sm font-mono whitespace-pre-wrap">
-                  {localContent}
+                  {editorContent}
                 </pre>
               )}
             </div>
