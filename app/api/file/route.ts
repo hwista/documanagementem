@@ -24,13 +24,28 @@ export async function GET(req: Request) {
   try {
     logger.info('파일 읽기 시작', { filePath, targetPath });
     const content = fs.readFileSync(targetPath, "utf-8");
+    const stats = fs.statSync(targetPath);
+    
+    const fileData = {
+      content,
+      metadata: {
+        size: stats.size,
+        createdAt: stats.birthtime.toISOString(),
+        modifiedAt: stats.mtime.toISOString(),
+        accessedAt: stats.atime.toISOString()
+      }
+    };
     
     logger.info('파일 읽기 성공', { 
       filePath, 
-      contentLength: content.length 
+      contentLength: content.length,
+      createdAt: fileData.metadata.createdAt,
+      modifiedAt: fileData.metadata.modifiedAt
     });
     
-    return new Response(content);
+    return new Response(JSON.stringify(fileData), {
+      headers: { 'Content-Type': 'application/json' }
+    });
   } catch (error) {
     logger.error('파일 읽기 실패', error, { filePath, targetPath });
     return new Response("Failed to read file", { status: 500 });
@@ -49,7 +64,51 @@ export async function POST(req: Request) {
   switch (action) {
     case "read":
       if (!fs.existsSync(targetPath)) return new Response("File not found", { status: 404 });
-      return new Response(fs.readFileSync(targetPath, "utf-8"));
+      
+      try {
+        const content = fs.readFileSync(targetPath, "utf-8");
+        const stats = fs.statSync(targetPath);
+        
+        const fileData = {
+          content,
+          metadata: {
+            size: stats.size,
+            createdAt: stats.birthtime.toISOString(),
+            modifiedAt: stats.mtime.toISOString(),
+            accessedAt: stats.atime.toISOString()
+          }
+        };
+        
+        return new Response(JSON.stringify(fileData), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        logger.error('POST 파일 읽기 실패', error, { filePath, targetPath });
+        return new Response("Failed to read file", { status: 500 });
+      }
+
+    case "metadata":
+      if (!fs.existsSync(targetPath)) return new Response("File not found", { status: 404 });
+      
+      try {
+        const stats = fs.statSync(targetPath);
+        
+        const metadata = {
+          size: stats.size,
+          createdAt: stats.birthtime.toISOString(),
+          modifiedAt: stats.mtime.toISOString(),
+          accessedAt: stats.atime.toISOString()
+        };
+        
+        logger.info('메타데이터 조회 성공', { filePath, metadata });
+        
+        return new Response(JSON.stringify({ metadata }), {
+          headers: { 'Content-Type': 'application/json' }
+        });
+      } catch (error) {
+        logger.error('메타데이터 조회 실패', error, { filePath, targetPath });
+        return new Response("Failed to read metadata", { status: 500 });
+      }
 
     case "write":
       fs.mkdirSync(path.dirname(targetPath), { recursive: true });

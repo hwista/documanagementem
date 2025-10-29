@@ -155,6 +155,16 @@ export const fileApi = {
   },
 
   /**
+   * 파일 메타데이터만 가져오기
+   */
+  getMetadata: async (path: string): Promise<ApiResponse> => {
+    return request('/api/file', {
+      method: 'POST',
+      body: { action: 'metadata', path }
+    });
+  },
+
+  /**
    * 파일 내용 업데이트
    */
   update: async (path: string, content: string): Promise<ApiResponse> => {

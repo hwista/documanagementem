@@ -399,39 +399,41 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
 
   return (
     <div className={`flex flex-col ${className}`} style={{ height }}>
-      {/* 상단 컨트롤 영역 */}
-      <div className="flex-shrink-0 p-3 border-b bg-gray-50">
-        {/* 검색 입력과 버튼들을 한 줄에 배치 */}
-        <div className="flex items-center gap-2 mb-2">
-          {showSearch && (
-            <Input
-              placeholder={searchPlaceholder}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="flex-1 text-sm"
-            />
-          )}
-          
-          {showExpandCollapseButtons && (
-            <div className="flex gap-1">
-              <button
-                onClick={expandAll}
-                className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors"
-                title="전체 펼치기"
-              >
-                ▼
-              </button>
-              <button
-                onClick={collapseAll}
-                className="px-2 py-1 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition-colors"
-                title="전체 접기"
-              >
-                ▶
-              </button>
-            </div>
-          )}
+      {/* 상단 컨트롤 영역 - 검색이나 확장/축소 버튼이 활성화된 경우에만 렌더링 */}
+      {(showSearch || showExpandCollapseButtons) && (
+        <div className="flex-shrink-0 p-3 border-b bg-gray-50">
+          {/* 검색 입력과 버튼들을 한 줄에 배치 */}
+          <div className="flex items-center gap-2 mb-2">
+            {showSearch && (
+              <Input
+                placeholder={searchPlaceholder}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="flex-1 text-sm"
+              />
+            )}
+            
+            {showExpandCollapseButtons && (
+              <div className="flex gap-1">
+                <button
+                  onClick={expandAll}
+                  className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors"
+                  title="전체 펼치기"
+                >
+                  ▼
+                </button>
+                <button
+                  onClick={collapseAll}
+                  className="px-2 py-1 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition-colors"
+                  title="전체 접기"
+                >
+                  ▶
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       
       {/* 트리 영역 */}
       <div className="flex-1 overflow-auto p-2">

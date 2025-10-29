@@ -6,6 +6,7 @@ import { NotificationProvider } from '@/contexts/NotificationContext';
 import NotificationContainer from '@/components/NotificationContainer';
 import WikiSidebar from '@/components/WikiSidebar';
 import WikiEditor from '@/components/WikiEditor';
+import WikiModals from '@/components/WikiModals';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
@@ -17,6 +18,7 @@ const WikiContextTest: React.FC = () => {
     isEditing,
     isLoading,
     loadFileTree,
+    setCreateModal,
     showNotification
   } = useWikiContext();
 
@@ -31,7 +33,7 @@ const WikiContextTest: React.FC = () => {
 
   return (
     <div className="p-4">
-      <h1 className="text-2xl font-bold mb-4">Wiki Context 테스트 - WikiSidebar + WikiEditor</h1>
+      <h1 className="text-2xl font-bold mb-4">Wiki Context 테스트 - Full Components</h1>
       
       <div className="flex gap-4 h-[600px]">
         {/* WikiSidebar 테스트 */}
@@ -63,8 +65,18 @@ const WikiContextTest: React.FC = () => {
           <Button onClick={testNotification}>
             알림 테스트
           </Button>
+          <Button onClick={() => setCreateModal({ 
+            isOpen: true, 
+            mode: 'file', 
+            initialPath: '' 
+          })}>
+            파일 생성 모달 테스트
+          </Button>
         </div>
       </Card>
+
+      {/* WikiModals - 모든 모달 통합 관리 */}
+      <WikiModals />
     </div>
   );
 };

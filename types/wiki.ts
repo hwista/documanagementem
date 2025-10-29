@@ -15,6 +15,14 @@ export interface ContextMenuState {
   isRendering?: boolean;
 }
 
+export interface ContextMenuItem {
+  label: string;
+  icon?: string;
+  onClick: () => void;
+  disabled?: boolean;
+  separator?: boolean;
+}
+
 export type FileType = 'md' | 'txt' | 'json' | 'js' | 'ts' | 'css';
 
 export interface CreateDialogState {
@@ -43,6 +51,13 @@ export interface CreateFileParams {
   type: 'file' | 'folder';
 }
 
+// 파일 메타데이터 타입
+export interface FileMetadata {
+  createdAt: Date | null;
+  modifiedAt: Date | null;
+  size: number | null;
+}
+
 // Wiki Context에서 사용할 상태 인터페이스
 export interface WikiState {
   // 파일 시스템 상태
@@ -50,6 +65,7 @@ export interface WikiState {
   selectedFile: string | null;
   content: string;
   isEditing: boolean;
+  fileMetadata: FileMetadata;
   expandedFolders: Set<string>;
   
   // UI 상태
@@ -74,6 +90,8 @@ export interface WikiActions {
   refreshFileTree: () => Promise<void>;
   loadFile: (path: string) => Promise<void>;
   saveFile: (path: string, content: string) => Promise<void>;
+  saveFileKeepEditing: (path: string, content: string) => Promise<void>;
+  refreshFileMetadata: (path: string) => Promise<void>;
   createFile: (params: CreateFileParams) => Promise<void>;
   deleteFile: (path: string) => Promise<void>;
   renameFile: (oldPath: string, newPath: string) => Promise<void>;

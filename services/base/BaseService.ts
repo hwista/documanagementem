@@ -148,7 +148,7 @@ export abstract class BaseService {
     // 설정 변경 이벤트 발행
     this.emitEvent('configUpdated', {
       service: this.serviceName,
-      config: this.config,
+      config: this.config as unknown as Record<string, unknown>,
     });
     
     this.log('info', 'Service configuration updated', newConfig);

@@ -47,30 +47,20 @@ export default function CreateFileModal({
   const [selectedExtension, setSelectedExtension] = useState('md');
   const [currentPath, setCurrentPath] = useState(initialPath);
   const [currentMode, setCurrentMode] = useState<'file' | 'folder'>(mode);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [successMessage, setSuccessMessage] = useState('');
 
   // 메시지 모달 훅
   const { messageState, hideMessage, showError } = useMessage();
 
   useEffect(() => {
-    if (isOpen && !showSuccessModal) {
-      // 모달이 열릴 때만 초기화 (성공 모달이 표시중이 아닐 때)
+    if (isOpen) {
+      // 모달이 열릴 때 초기화
       setTimeout(() => {
         setFileName('');
         setSelectedExtension('md');
         setCurrentPath(initialPath);
-        setShowSuccessModal(false);
-        setSuccessMessage('');
       }, 0);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialPath]); // showSuccessModal은 의존성에서 의도적으로 제외
-
-  // showSuccessModal 상태 변화 추적
-  useEffect(() => {
-    logger.debug('showSuccessModal 상태 변화', { showSuccessModal });
-  }, [showSuccessModal]);
+  }, [isOpen, initialPath]);
 
   if (!isOpen) return null;
 
@@ -80,11 +70,13 @@ export default function CreateFileModal({
       isDuplicate,
       currentMode,
       selectedExtension,
-      currentPath
+      currentPath,
+      fileNameValidation
     });
     
-    if (!fileName.trim()) {
-      showError('파일명을 입력해주세요.');
+    // 파일명 유효성 검사
+    if (!fileNameValidation.isValid) {
+      showError(fileNameValidation.message);
       return;
     }
 
@@ -94,34 +86,31 @@ export default function CreateFileModal({
     }
 
     try {
+      console.log('🚀 CreateFileModal handleSubmit 시작');
       logger.info('파일/폴더 생성 시작', { fileName, currentMode, selectedExtension, currentPath });
       
-      await onConfirm({
-        name: fileName,
-        extension: currentMode === 'folder' ? '' : selectedExtension,
-        path: currentPath,
-        type: currentMode
-      });
-
-      logger.info('파일/폴더 생성 성공, 성공 모달 표시');
-      logger.debug('showSuccessModal 상태 변경 전', { showSuccessModal });
+      // 성공 시 입력 필드를 먼저 초기화 (밸리데이션 메시지 깜빡임 방지)
+      const currentFileName = fileName;
+      const currentExtension = selectedExtension;
+      const currentType = currentMode;
+      const currentCreatePath = currentPath;
       
-      // 성공 시 성공 모달 표시
-      const itemType = currentMode === 'file' ? '파일' : '폴더';
-      const createdPath = currentPath ? `${currentPath}/${fullFileName}` : fullFileName;
-      const message = `${itemType} "${createdPath}"이(가) 성공적으로 생성되었습니다.`;
-      
-      logger.debug('설정할 성공 메시지', { message });
-      setSuccessMessage(message);
-      setShowSuccessModal(true);
-      
-      logger.debug('showSuccessModal 상태 변경 후: true');
-      
-      // 입력 필드 초기화 (연속 작업 준비)
       setFileName('');
       setSelectedExtension('md');
       
+      console.log('📞 onConfirm 호출 전:', onConfirm);
+      await onConfirm({
+        name: currentFileName,
+        extension: currentType === 'folder' ? '' : currentExtension,
+        path: currentCreatePath,
+        type: currentType
+      });
+      console.log('✅ onConfirm 성공');
+
+      logger.info('파일/폴더 생성 성공');
+      
     } catch (error) {
+      console.error('❌ CreateFileModal 에러:', error);
       logger.error('파일/폴더 생성 실패', error, { 
         fileName, 
         currentMode, 
@@ -129,29 +118,17 @@ export default function CreateFileModal({
         currentPath 
       });
       
-      // 실패 시 메시지 모달 표시하고 모달 유지
-      const errorDetails = error instanceof Error 
-        ? `Error: ${error.name}\nMessage: ${error.message}\nStack: ${error.stack || 'No stack trace available'}`
-        : `Type: ${typeof error}\nValue: ${JSON.stringify(error, null, 2)}`;
+      // 실패 시 입력 필드 복원
+      // (이미 초기화되었으므로 사용자가 다시 입력해야 함)
       
-      showError(`${currentMode === 'file' ? '파일' : '폴더'} 생성에 실패했습니다.`, {
-        details: errorDetails
-      });
+      // CreateFileModal에서 에러 메시지 표시
+      console.log('📢 CreateFileModal showError 호출');
+      showError(
+        error instanceof Error ? error.message : '알 수 없는 오류가 발생했습니다.'
+      );
     }
     
     logger.info('CreateFileModal handleSubmit 종료');
-  };
-
-  const handleContinueWork = () => {
-    logger.debug('계속 작업하기 클릭');
-    setShowSuccessModal(false);
-    // 모달은 열린 상태로 유지되어 연속 작업 가능
-  };
-
-  const handleFinishWork = () => {
-    logger.debug('작업 종료 클릭');
-    setShowSuccessModal(false);
-    onClose();
   };
 
   const handleClose = () => {
@@ -162,6 +139,54 @@ export default function CreateFileModal({
   const fullFileName = currentMode === 'folder' 
     ? fileName 
     : `${fileName}${selectedExtension ? `.${selectedExtension}` : ''}`;
+
+  // 파일명 유효성 검사 함수
+  const validateFileName = (name: string): { isValid: boolean; message: string } => {
+    if (!name.trim()) {
+      return { isValid: false, message: '파일명을 입력해주세요.' };
+    }
+
+    // 길이 검사 (Windows/macOS 파일명 제한)
+    if (name.length > 255) {
+      return { isValid: false, message: '파일명이 너무 깁니다. (최대 255자)' };
+    }
+
+    // Windows에서 금지된 문자 검사
+    const invalidChars = /[<>:"/\\|?*\x00-\x1f]/;
+    if (invalidChars.test(name)) {
+      return { isValid: false, message: '파일명에 사용할 수 없는 문자가 포함되어 있습니다. (< > : " / \\ | ? *)' };
+    }
+
+    // Windows 예약어 검사
+    const reservedNames = [
+      'CON', 'PRN', 'AUX', 'NUL',
+      'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+      'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
+    ];
+    const nameWithoutExt = name.split('.')[0].toUpperCase();
+    if (reservedNames.includes(nameWithoutExt)) {
+      return { isValid: false, message: `'${nameWithoutExt}'는 시스템 예약어입니다.` };
+    }
+
+    // 파일명이 점으로 시작하거나 끝나는 경우
+    if (name.startsWith('.') && name.length === 1) {
+      return { isValid: false, message: '파일명은 단일 점(.)일 수 없습니다.' };
+    }
+
+    if (name.endsWith('.') || name.endsWith(' ')) {
+      return { isValid: false, message: '파일명은 점(.)이나 공백으로 끝날 수 없습니다.' };
+    }
+
+    // 연속된 점 검사
+    if (name.includes('..')) {
+      return { isValid: false, message: '파일명에 연속된 점(..)을 사용할 수 없습니다.' };
+    }
+
+    return { isValid: true, message: '' };
+  };
+
+  // 파일명 유효성 검사 결과
+  const fileNameValidation = validateFileName(fileName);
 
   // 중복 검사 함수
   const checkDuplicate = () => {
@@ -205,24 +230,22 @@ export default function CreateFileModal({
   return (
     <>
       {/* 메인 모달 */}
-      {!showSuccessModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-lg shadow-xl w-[1200px] h-[70vh] flex flex-col">
-            {/* 헤더 */}
-            <div className="flex items-center justify-between p-4 border-b flex-shrink-0">
-              <h2 className="text-lg font-semibold flex items-center gap-2">
-                ➕ 새로 만들기
-              </h2>
-              <button
-                onClick={handleClose}
-                className="text-gray-400 hover:text-gray-600 text-xl"
-              >
-                ✕
-              </button>
-            </div>
+      <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div className="bg-white rounded-lg shadow-xl w-[1200px] h-[70vh] flex flex-col">
+          {/* 헤더 */}
+          <div className="flex items-center justify-between p-4 border-b flex-shrink-0">
+            <h2 className="text-lg font-semibold flex items-center gap-2">
+              ➕ 새로 만들기
+            </h2>
+            <button
+              onClick={handleClose}
+              className="text-gray-400 hover:text-gray-600 text-xl"
+            >
+              ✕
+            </button>
+          </div>
 
-        <div className="flex flex-1 min-h-0">
-          {/* 왼쪽: 폴더 트리 */}
+        <div className="flex flex-1 min-h-0">{/* 왼쪽: 폴더 트리 */}
           <div className="w-1/2 border-r flex flex-col">
             <div className="p-3 border-b bg-gray-50 flex-shrink-0">
               <h3 className="text-sm font-medium text-gray-700">📂 위치 선택</h3>
@@ -314,7 +337,7 @@ export default function CreateFileModal({
                   onChange={(e) => setFileName(e.target.value)}
                   placeholder={currentMode === 'file' ? '파일명을 입력하세요' : '폴더명을 입력하세요'}
                   className={`w-full p-2 border rounded focus:outline-none focus:ring-1 transition-colors ${
-                    fileName.trim() && isDuplicate 
+                    fileName.trim() && (!fileNameValidation.isValid || isDuplicate)
                       ? 'border-red-300 focus:ring-red-500 bg-red-50' 
                       : fileName.trim() 
                         ? 'border-green-300 focus:ring-green-500 bg-green-50'
@@ -328,21 +351,20 @@ export default function CreateFileModal({
                     <span className="mr-1">ℹ️</span>
                     필수 입력항목입니다
                   </div>
+                ) : !fileNameValidation.isValid ? (
+                  <div className="mt-1 text-xs flex items-center text-red-600">
+                    <span className="mr-1">❌</span>
+                    {fileNameValidation.message}
+                  </div>
+                ) : isDuplicate ? (
+                  <div className="mt-1 text-xs flex items-center text-red-600">
+                    <span className="mr-1">❌</span>
+                    이미 같은 이름의 {currentMode === 'file' ? '파일' : '폴더'}이 존재합니다
+                  </div>
                 ) : (
-                  <div className={`mt-1 text-xs flex items-center ${
-                    isDuplicate ? 'text-red-600' : 'text-green-600'
-                  }`}>
-                    {isDuplicate ? (
-                      <>
-                        <span className="mr-1">❌</span>
-                        이미 같은 이름의 {currentMode === 'file' ? '파일' : '폴더'}이 존재합니다
-                      </>
-                    ) : (
-                      <>
-                        <span className="mr-1">✅</span>
-                        사용 가능한 이름입니다
-                      </>
-                    )}
+                  <div className="mt-1 text-xs flex items-center text-green-600">
+                    <span className="mr-1">✅</span>
+                    사용 가능한 이름입니다
                   </div>
                 )}
               </div>
@@ -399,16 +421,18 @@ export default function CreateFileModal({
           </button>
           <button
             onClick={handleSubmit}
-            disabled={!fileName.trim() || isDuplicate}
+            disabled={!fileName.trim() || !fileNameValidation.isValid || isDuplicate}
             title={
               !fileName.trim() 
                 ? '이름을 입력해주세요' 
+                : !fileNameValidation.isValid
+                  ? fileNameValidation.message
                 : isDuplicate 
                   ? '중복된 이름입니다' 
                   : `${currentMode === 'file' ? '파일' : '폴더'} 생성하기`
             }
             className={`px-4 py-2 rounded transition-all duration-150 font-medium ${
-              !fileName.trim() || isDuplicate
+              !fileName.trim() || !fileNameValidation.isValid || isDuplicate
                 ? 'bg-gray-300 text-gray-500 cursor-not-allowed shadow-none'
                 : 'bg-blue-500 text-white hover:bg-blue-600 active:bg-blue-700 shadow-sm hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-300 focus:ring-opacity-50'
             }`}
@@ -418,38 +442,6 @@ export default function CreateFileModal({
         </div>
       </div>
     </div>
-      )}
-
-      {/* 성공 모달 */}
-      {showSuccessModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-60">
-          <div className="bg-white rounded-lg shadow-xl p-6 max-w-md w-full mx-4">
-            <div className="text-center">
-              <div className="text-4xl mb-4">🎉</div>
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                생성 완료!
-              </h3>
-              <p className="text-sm text-gray-600 mb-6">
-                {successMessage}
-              </p>
-              <div className="flex gap-3 justify-center">
-                <button
-                  onClick={handleContinueWork}
-                  className="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600 active:bg-blue-700 transition-all duration-150 font-medium shadow-sm hover:shadow-md focus:outline-none focus:ring-2 focus:ring-blue-300 focus:ring-opacity-50"
-                >
-                  계속 작업하기
-                </button>
-                <button
-                  onClick={handleFinishWork}
-                  className="px-4 py-2 border border-gray-300 text-gray-700 bg-white rounded hover:bg-gray-50 hover:border-gray-400 active:bg-gray-100 transition-all duration-150 shadow-sm hover:shadow-md focus:outline-none focus:ring-2 focus:ring-gray-300 focus:ring-opacity-50"
-                >
-                  작업 종료
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
       
       {/* 메시지 모달 */}
       <MessageModal

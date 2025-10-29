@@ -6,8 +6,10 @@ import { Button } from '@/components/ui/button';
 import { useWikiContext } from '@/contexts/WikiContext';
 import TreeComponent from '@/components/TreeComponent';
 import CreateFileModal from '@/components/CreateFileModal';
+import { useMessage } from '@/hooks/useMessage';
 import { logger } from '@/utils/errorUtils';
-import type { FileNode, ContextMenuState } from '@/types';
+import type { FileNode } from '@/types';
+import { WikiSidebarProps } from '@/types/components';
 
 // 컴포넌트 외부에서 재귀 함수 정의
 const findNodeByPath = (nodes: FileNode[], targetPath: string): FileNode | null => {
@@ -22,11 +24,6 @@ const findNodeByPath = (nodes: FileNode[], targetPath: string): FileNode | null 
   }
   return null;
 };
-
-interface WikiSidebarProps {
-  width: number;
-  className?: string;
-}
 
 const WikiSidebar: React.FC<WikiSidebarProps> = ({
   width,
@@ -48,13 +45,18 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
     setExpandedFolders,
     setContextMenu,
     setCreateModal,
+    refreshFileTree,
     setRenamingItem,
     loadFile,
     createFile,
     deleteFile,
     renameFile,
+    addUpdatedItem,
     showNotification
   } = useWikiContext();
+
+  // 메시지 처리 hook
+  const { showError } = useMessage();
 
   // 로컬 상태
   const [searchQuery, setSearchQuery] = useState('');
@@ -114,7 +116,7 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
     
     // 렌더링 플래그 제거
     contextMenuTimeoutRef.current = setTimeout(() => {
-      setContextMenu((prev: ContextMenuState | null) => prev ? { ...prev, isRendering: false } : prev);
+      setContextMenu(null);
     }, 100);
 
     logger.debug('컨텍스트 메뉴 표시', { menuId, type: newContextMenu.type });
@@ -197,6 +199,10 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
       
       await renameFile(oldPath, newPath);
       setRenamingItem(null);
+      
+      // 업데이트된 항목으로 표시 (새로운 경로로)
+      addUpdatedItem(newPath);
+      
       showNotification('이름이 변경되었습니다.', 'success');
     } catch (error) {
       showNotification(
@@ -204,7 +210,7 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
         'error'
       );
     }
-  }, [renameFile, setRenamingItem, showNotification]);
+  }, [renameFile, setRenamingItem, addUpdatedItem, showNotification]);
 
   // 이름 변경 취소
   const handleRenameCancel = useCallback(() => {
@@ -225,17 +231,36 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
     path: string;
     type: 'file' | 'folder';
   }) => {
+    console.log('🚀 handleCreateFromModal 시작:', params);
     try {
+      console.log('📝 createFile 호출 전');
       await createFile(params);
-      setCreateModal({ isOpen: false, mode: 'file', initialPath: '' });
+      console.log('✅ createFile 성공 - catch 블록 실행되지 않음');
+      
+      // 성공 시에도 모달을 자동으로 닫지 않음
+      console.log('📢 showNotification 호출:', showNotification);
       showNotification(
         `${params.type === 'file' ? '파일' : '폴더'}이 생성되었습니다.`,
         'success'
       );
+      console.log('✅ showNotification 호출 완료');
     } catch (error) {
-      throw error; // CreateFileModal에서 에러 처리
+      console.error('❌ catch 블록 실행됨 - createFile 실패:', error);
+      console.error('❌ 에러 타입:', typeof error);
+      console.error('❌ 에러 instanceof Error:', error instanceof Error);
+      
+      // 실패 시 상세한 에러 메시지 표시
+      console.log('📢 showError 호출:', showError);
+      showError('생성 실패', {
+        title: `${params.type === 'file' ? '파일' : '폴더'} 생성 실패`,
+        details: error instanceof Error ? error.message : '알 수 없는 오류가 발생했습니다.'
+      });
+      console.log('✅ showError 호출 완료');
+      // CreateFileModal에서도 에러를 받을 수 있도록 다시 throw
+      throw error;
     }
-  }, [createFile, setCreateModal, showNotification]);
+    console.log('🏁 handleCreateFromModal 종료');
+  }, [createFile, showNotification, showError]);
 
   // 검색 필터링
   const filteredFiles = React.useMemo(() => {
@@ -301,29 +326,57 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
     >
       {/* 검색 영역 */}
       <div className="p-3 border-b border-gray-200">
-        <Input
-          type="text"
-          placeholder="파일 검색..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="mb-2"
-        />
+        {/* 상단 액션 버튼들 */}
+        <div className="flex gap-1 mb-2">
+          <Button
+            variant="outline"
+            onClick={() => setCreateModal({ isOpen: true, mode: 'file', initialPath: '' })}
+            className="flex-1 h-9 text-sm"
+            title="새 파일/폴더 만들기"
+          >
+            + 새로 만들기
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => refreshFileTree()}
+            className="w-9 h-9 p-0 text-sm flex items-center justify-center"
+            title="새로고침"
+          >
+            ↻
+          </Button>
+        </div>
         
-        {/* 확장/축소 버튼 */}
+        {/* 검색 및 확장/축소 영역 */}
         <div className="flex gap-1">
+          <div className="relative flex-1">
+            <div className="absolute left-3 top-[45%] transform -translate-y-1/2 text-gray-400 pointer-events-none text-2xl leading-none">
+              ⌕
+            </div>
+            <Input
+              type="text"
+              placeholder="파일 검색..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 h-9 text-sm"
+            />
+          </div>
+          
+          {/* 확장/축소 버튼 - 삼각형 아이콘 사용 */}
           <Button
             variant="outline"
             onClick={handleExpandAll}
-            className="flex-1 text-xs"
+            className="w-9 h-9 p-0 flex items-center justify-center"
+            title="전체 확장"
           >
-            전체 확장
+            <span className="text-sm leading-none">▼</span>
           </Button>
           <Button
             variant="outline"
             onClick={handleCollapseAll}
-            className="flex-1 text-xs"
+            className="w-9 h-9 p-0 flex items-center justify-center"
+            title="전체 축소"
           >
-            전체 축소
+            <span className="text-sm leading-none">▶</span>
           </Button>
         </div>
       </div>
@@ -335,6 +388,7 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
           selectedFile={selectedFile}
           onFileSelect={handleFileSelect}
           showSearch={false}
+          showExpandCollapseButtons={false}
           expandedFolders={expandedFolders}
           onExpandedFoldersChange={setExpandedFolders}
           enableContextMenu={true}
@@ -345,7 +399,7 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
           onRename={handleRenameComplete}
           onCancelRename={handleRenameCancel}
           onRenamingNameChange={handleRenamingNameChange}
-          className="p-2"
+          className="px-2 pt-0.5"
         />
       </div>
 
@@ -432,16 +486,14 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
       )}
 
       {/* 파일 생성 모달 */}
-      {createModal.isOpen && (
-        <CreateFileModal
-          isOpen={createModal.isOpen}
-          onClose={() => setCreateModal({ isOpen: false, mode: 'file', initialPath: '' })}
-          onConfirm={handleCreateFromModal}
-          mode={createModal.mode}
-          initialPath={createModal.initialPath}
-          treeData={files}
-        />
-      )}
+      <CreateFileModal
+        isOpen={createModal.isOpen}
+        onClose={() => setCreateModal({ isOpen: false, mode: 'file', initialPath: '' })}
+        onConfirm={handleCreateFromModal}
+        mode={createModal.mode}
+        initialPath={createModal.initialPath}
+        treeData={files}
+      />
     </div>
   );
 };

@@ -1,11 +1,10 @@
 'use client';
 
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { WikiContextType, CreateFileParams, RenamingState, CreateModalState, ContextMenuState } from '@/types/wiki';
 import { FileNode } from '@/types';
 import { useFileSystem } from '@/hooks/services/useFileSystem';
 import { useNotification } from '@/contexts/NotificationContext';
-import { useMessage } from '@/hooks/useMessage';
 import { fileApi, getErrorMessage } from '@/utils/apiClient';
 import { logger, safeAsync, PerformanceTimer } from '@/utils/errorUtils';
 
@@ -26,7 +25,6 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // 서비스 레이어 및 기존 훅 사용
   const { files, refreshFileTree, loadFileTree } = useFileSystem();
   const { showSuccess, showError } = useNotification();
-  const { showError: showMessageError } = useMessage();
 
   // 상태 정의
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -45,6 +43,15 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fileMetadata, setFileMetadata] = useState<{
+    createdAt: Date | null;
+    modifiedAt: Date | null;
+    size: number | null;
+  }>({
+    createdAt: null,
+    modifiedAt: null,
+    size: null
+  });
 
   // 래핑된 함수들 먼저 정의
   const loadFileTreeWrapper = useCallback(async () => {
@@ -56,6 +63,10 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshFileTreeWrapper = useCallback(async () => {
     await refreshFileTree();
+    
+    // 리프레시 시 모든 업데이트 상태 제거 (VS Code 방식)
+    setNewlyCreatedItems(new Set());
+    setUpdatedItems(new Set());
   }, [refreshFileTree]);
 
   // 파일 로드 함수
@@ -72,9 +83,45 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
           throw new Error(`파일 읽기 실패: ${getErrorMessage(response)}`);
         }
         
-        setContent(response.data || '');
+        // API가 JSON을 반환하는지 확인하고 파싱
+        let fileData;
+        console.log('🔍 API 응답 타입:', typeof response.data, response.data);
+        
+        try {
+          fileData = typeof response.data === 'string' 
+            ? JSON.parse(response.data) 
+            : response.data;
+          console.log('✅ 파싱된 파일 데이터:', fileData);
+        } catch (parseError) {
+          // 기존 형식 (문자열만 반환)인 경우 호환성 유지
+          console.log('⚠️ JSON 파싱 실패, 기존 형식으로 처리:', parseError);
+          fileData = { content: response.data || '', metadata: null };
+        }
+        
+        setContent(fileData.content || '');
         setSelectedFile(path);
-        logger.info('파일 로드 성공', { path });
+        
+        // 메타데이터 설정
+        console.log('🔍 메타데이터 확인:', fileData.metadata);
+        if (fileData.metadata) {
+          const metadata = {
+            createdAt: new Date(fileData.metadata.createdAt),
+            modifiedAt: new Date(fileData.metadata.modifiedAt),
+            size: fileData.metadata.size
+          };
+          console.log('✅ 메타데이터 설정:', metadata);
+          setFileMetadata(metadata);
+        } else {
+          // 메타데이터가 없는 경우 초기화
+          console.log('❌ 메타데이터 없음 - 초기화');
+          setFileMetadata({
+            createdAt: null,
+            modifiedAt: null,
+            size: null
+          });
+        }
+        
+        logger.info('파일 로드 성공', { path, hasMetadata: !!fileData.metadata });
       }, {
         operation: 'loadFile',
         component: 'WikiProvider',
@@ -92,7 +139,41 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [showError]);
 
-  // 파일 저장 함수
+  // 파일 메타데이터 새로고침 함수
+  const refreshFileMetadata = useCallback(async (path: string) => {
+    try {
+      const response = await fileApi.getMetadata(path);
+      
+      if (!response.success) {
+        throw new Error(`메타데이터 조회 실패: ${getErrorMessage(response)}`);
+      }
+      
+      let metadataResponse;
+      try {
+        metadataResponse = typeof response.data === 'string' 
+          ? JSON.parse(response.data) 
+          : response.data;
+      } catch {
+        console.warn('메타데이터 파싱 실패');
+        return;
+      }
+      
+      if (metadataResponse.metadata) {
+        const metadata = {
+          createdAt: new Date(metadataResponse.metadata.createdAt),
+          modifiedAt: new Date(metadataResponse.metadata.modifiedAt),
+          size: metadataResponse.metadata.size
+        };
+        
+        console.log('🔄 메타데이터 새로고침:', metadata);
+        setFileMetadata(metadata);
+      }
+    } catch (error) {
+      logger.warn('메타데이터 새로고침 실패', error);
+    }
+  }, []);
+
+  // 파일 저장 함수 (편집 모드 종료)
   const saveFile = useCallback(async (path: string, fileContent: string) => {
     const timer = new PerformanceTimer('파일 저장');
     setIsLoading(true);
@@ -107,19 +188,13 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         
         setContent(fileContent);
-        setIsEditing(false);
+        setIsEditing(false); // 편집 모드 종료
         
         // 업데이트된 항목으로 표시
         setUpdatedItems(prev => new Set([...prev, path]));
         
-        // 3초 후 업데이트 표시 제거
-        setTimeout(() => {
-          setUpdatedItems(prev => {
-            const newSet = new Set(prev);
-            newSet.delete(path);
-            return newSet;
-          });
-        }, 3000);
+        // 파일 저장 후 메타데이터 새로고침
+        await refreshFileMetadata(path);
         
         showSuccess('파일 저장', '파일이 저장되었습니다.');
         logger.info('파일 저장 성공', { path });
@@ -138,7 +213,88 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  }, [showSuccess, showError]);
+  }, [showSuccess, showError, refreshFileMetadata]);
+
+  // 임시 저장 함수 (편집 모드 유지)
+  const saveFileKeepEditing = useCallback(async (path: string, fileContent: string) => {
+    const timer = new PerformanceTimer('임시 파일 저장');
+    
+    try {
+      await safeAsync(async () => {
+        const response = await fileApi.update(path, fileContent);
+        
+        if (!response.success) {
+          throw new Error(`파일 저장 실패: ${getErrorMessage(response)}`);
+        }
+        
+        setContent(fileContent);
+        // 편집 모드는 유지 - setIsEditing(false) 호출하지 않음
+        
+        // 업데이트된 항목으로 표시
+        setUpdatedItems(prev => new Set([...prev, path]));
+        
+        // 파일 저장 후 메타데이터 새로고침
+        await refreshFileMetadata(path);
+        
+        logger.info('임시 저장 성공 (편집 모드 유지)', { path });
+      }, {
+        operation: 'saveFileKeepEditing',
+        component: 'WikiProvider',
+        context: 'saveFileKeepEditing'
+      });
+      
+      timer.end({ success: true });
+    } catch (error) {
+      timer.end({ success: false });
+      logger.error('임시 저장 중 오류', error);
+      throw error; // 호출자가 에러를 처리할 수 있도록
+    }
+  }, [refreshFileMetadata]);
+
+  // 초기 README.md 파일 로드 함수
+  const loadInitialFile = useCallback(async (fileList: FileNode[]) => {
+    // README.md 파일 찾기 (대소문자 구분 없이)
+    const findReadmeFile = (nodes: FileNode[]): string | null => {
+      for (const node of nodes) {
+        if (node.type === 'file') {
+          const fileName = node.name.toLowerCase();
+          if (fileName === 'readme.md' || fileName === 'readme.txt') {
+            return node.path;
+          }
+        }
+        if (node.children) {
+          const found = findReadmeFile(node.children);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+
+    const readmePath = findReadmeFile(fileList);
+    if (readmePath && !selectedFile) {
+      await loadFile(readmePath);
+    }
+  }, [selectedFile, loadFile]);
+
+  // 초기 로딩 시 파일 트리 로드 및 README.md 자동 열기
+  useEffect(() => {
+    const initializeApp = async () => {
+      try {
+        const result = await loadFileTree();
+        if (result.success && result.data) {
+          // README.md 파일 자동 로드
+          await loadInitialFile(result.data);
+        } else {
+          setError(typeof result.error === 'string' ? result.error : '파일 트리 로드 실패');
+        }
+      } catch (error) {
+        logger.error('앱 초기화 중 오류', error);
+        setError(error instanceof Error ? error.message : '앱 초기화 실패');
+      }
+    };
+
+    initializeApp();
+  }, [loadFileTree, loadInitialFile]);
 
   // 파일 생성 함수
   const createFile = useCallback(async (params: CreateFileParams) => {
@@ -147,87 +303,79 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setError(null);
     
     try {
-      await safeAsync(async () => {
-        if (params.type === 'file') {
-          const fullPath = params.path 
-            ? `${params.path}/${params.name}${params.extension ? `.${params.extension}` : '.md'}`
-            : `${params.name}${params.extension ? `.${params.extension}` : '.md'}`;
-          
-          // 파일 중복 검사
-          const checkDuplicateFile = (nodes: FileNode[]): boolean => {
-            return nodes.some(node => {
-              if (node.path === fullPath && node.type === 'file') return true;
-              return node.children ? checkDuplicateFile(node.children) : false;
-            });
-          };
-          
-          if (checkDuplicateFile(files)) {
-            throw new Error(`이미 같은 이름의 파일이 존재합니다: "${params.name}${params.extension ? `.${params.extension}` : '.md'}"`);
-          }
-          
-          const content = params.extension === 'md' ? `# ${params.name}\n\n` :
-                         params.extension === 'json' ? '{\n  \n}' :
-                         params.extension === 'js' ? '// JavaScript 파일\n\n' :
-                         params.extension === 'ts' ? '// TypeScript 파일\n\n' :
-                         params.extension === 'css' ? '/* CSS 파일 */\n\n' : '';
-          
-          const response = await fileApi.create(fullPath, content);
-          
-          if (!response.success) {
-            throw new Error(`파일 생성 실패: ${getErrorMessage(response)}`);
-          }
-
-          await refreshFileTreeWrapper();
-          setSelectedFile(fullPath);
-          await loadFile(fullPath);
-          
-          // 새로 생성된 항목으로 표시
-          setTimeout(() => {
-            setNewlyCreatedItems(prev => new Set([...prev, fullPath]));
-          }, 100);
-          
-          showSuccess('파일 생성', '파일이 생성되었습니다.');
-          logger.info('파일 생성 성공', { fullPath });
-
-        } else {
-          const fullPath = params.path 
-            ? `${params.path}/${params.name}`
-            : params.name;
-          
-          // 폴더 중복 검사
-          const checkDuplicateFolder = (nodes: FileNode[]): boolean => {
-            return nodes.some(node => {
-              if (node.path === fullPath && node.type === 'directory') return true;
-              return node.children ? checkDuplicateFolder(node.children) : false;
-            });
-          };
-          
-          if (checkDuplicateFolder(files)) {
-            throw new Error(`이미 같은 이름의 폴더가 존재합니다: "${params.name}"`);
-          }
-          
-          const response = await fileApi.createFolder(fullPath);
-          
-          if (!response.success) {
-            throw new Error(`폴더 생성 실패: ${getErrorMessage(response)}`);
-          }
-
-          await refreshFileTreeWrapper();
-          setSelectedFile(fullPath);
-          
-          // 새로 생성된 항목으로 표시
-          setTimeout(() => {
-            setNewlyCreatedItems(prev => new Set([...prev, fullPath]));
-          }, 100);
-          
-          showSuccess('폴더 생성', '폴더가 생성되었습니다.');
-          logger.info('폴더 생성 성공', { fullPath });
+      if (params.type === 'file') {
+        const fullPath = params.path 
+          ? `${params.path}/${params.name}${params.extension ? `.${params.extension}` : '.md'}`
+          : `${params.name}${params.extension ? `.${params.extension}` : '.md'}`;
+        
+        // 파일 중복 검사
+        const checkDuplicateFile = (nodes: FileNode[]): boolean => {
+          return nodes.some(node => {
+            if (node.path === fullPath && node.type === 'file') return true;
+            return node.children ? checkDuplicateFile(node.children) : false;
+          });
+        };
+        
+        if (checkDuplicateFile(files)) {
+          throw new Error(`이미 같은 이름의 파일이 존재합니다: "${params.name}${params.extension ? `.${params.extension}` : '.md'}"`);
         }
-      }, {
-        operation: 'createFile',
-        component: 'WikiProvider',
-        context: 'createFile'
-      });
+        
+        const content = params.extension === 'md' ? `# ${params.name}\n\n` :
+                       params.extension === 'json' ? '{\n  \n}' :
+                       params.extension === 'js' ? '// JavaScript 파일\n\n' :
+                       params.extension === 'ts' ? '// TypeScript 파일\n\n' :
+                       params.extension === 'css' ? '/* CSS 파일 */\n\n' : '';
+        
+        const response = await fileApi.create(fullPath, content);
+        
+        if (!response.success) {
+          throw new Error(`파일 생성 실패: ${getErrorMessage(response)}`);
+        }
+
+        await refreshFileTree();
+        setSelectedFile(fullPath);
+        await loadFile(fullPath);
+        
+        // 새로 생성된 항목으로 표시
+        setTimeout(() => {
+          setNewlyCreatedItems(prev => new Set([...prev, fullPath]));
+        }, 100);
+        
+        logger.info('파일 생성 성공', { fullPath });
+
+      } else {
+        const fullPath = params.path 
+          ? `${params.path}/${params.name}`
+          : params.name;
+        
+        // 폴더 중복 검사
+        const checkDuplicateFolder = (nodes: FileNode[]): boolean => {
+          return nodes.some(node => {
+            if (node.path === fullPath && node.type === 'directory') return true;
+            return node.children ? checkDuplicateFolder(node.children) : false;
+          });
+        };
+        
+        if (checkDuplicateFolder(files)) {
+          throw new Error(`이미 같은 이름의 폴더가 존재합니다: "${params.name}"`);
+        }
+        
+        const response = await fileApi.createFolder(fullPath);
+        
+        if (!response.success) {
+          throw new Error(`폴더 생성 실패: ${getErrorMessage(response)}`);
+        }
+
+        await refreshFileTree();
+        setSelectedFile(fullPath);
+        
+        // 새로 생성된 항목으로 표시
+        setTimeout(() => {
+          setNewlyCreatedItems(prev => new Set([...prev, fullPath]));
+        }, 100);
+        
+        logger.info('폴더 생성 성공', { fullPath });
+      }
       
       timer.end({ success: true });
     } catch (error) {
@@ -238,7 +386,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  }, [files, refreshFileTreeWrapper, loadFile, showSuccess]);
+  }, [files, refreshFileTree, loadFile]);
 
   // 파일 삭제 함수
   const deleteFile = useCallback(async (path: string) => {
@@ -254,7 +402,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
           throw new Error(`삭제 실패: ${getErrorMessage(response)}`);
         }
         
-        await refreshFileTreeWrapper();
+        await refreshFileTree();
         
         // 삭제된 파일이 현재 선택된 파일이면 선택 해제
         if (selectedFile === path) {
@@ -262,7 +410,6 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setContent('');
         }
         
-        showSuccess('삭제 완료', '항목이 삭제되었습니다.');
         logger.info('파일/폴더 삭제 성공', { path });
       }, {
         operation: 'deleteFile',
@@ -279,7 +426,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  }, [refreshFileTreeWrapper, selectedFile, showSuccess]);
+  }, [refreshFileTree, selectedFile]);
 
   // 파일 이름 변경 함수
   const renameFile = useCallback(async (oldPath: string, newPath: string) => {
@@ -295,14 +442,13 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
           throw new Error(`이름 변경 실패: ${getErrorMessage(response)}`);
         }
         
-        await refreshFileTreeWrapper();
+        await refreshFileTree();
         
         // 이름이 변경된 파일이 현재 선택된 파일이면 경로 업데이트
         if (selectedFile === oldPath) {
           setSelectedFile(newPath);
         }
         
-        showSuccess('이름 변경', '이름이 변경되었습니다.');
         logger.info('파일/폴더 이름 변경 성공', { oldPath, newPath });
       }, {
         operation: 'renameFile',
@@ -319,7 +465,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  }, [refreshFileTreeWrapper, selectedFile, showSuccess]);
+  }, [refreshFileTree, selectedFile]);
 
   // 항목 상태 관리 함수들
   const addNewlyCreatedItem = useCallback((path: string) => {
@@ -364,6 +510,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     selectedFile,
     content,
     isEditing,
+    fileMetadata,
     expandedFolders,
     sidebarWidth,
     newlyCreatedItems,
@@ -379,6 +526,8 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshFileTree: refreshFileTreeWrapper,
     loadFile,
     saveFile,
+    saveFileKeepEditing,
+    refreshFileMetadata,
     createFile,
     deleteFile,
     renameFile,
