@@ -58,9 +58,10 @@ export default function CreateFileModal({
         setFileName('');
         setSelectedExtension('md');
         setCurrentPath(initialPath);
+        setCurrentMode(mode); // mode prop을 currentMode에 반영
       }, 0);
     }
-  }, [isOpen, initialPath]);
+  }, [isOpen, initialPath, mode]);
 
   if (!isOpen) return null;
 

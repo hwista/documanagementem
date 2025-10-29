@@ -20,6 +20,7 @@ interface TreeComponentProps {
   defaultExpanded?: boolean;
   expandedFolders?: Set<string>;
   onExpandedFoldersChange?: (expanded: Set<string>) => void;
+  onToggleFolder?: (path: string) => void; // 개별 폴더 토글
   
   // 컨텍스트 메뉴
   enableContextMenu?: boolean;
@@ -54,6 +55,7 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
   defaultExpanded = false,
   expandedFolders: externalExpandedFolders,
   onExpandedFoldersChange,
+  onToggleFolder,
   enableContextMenu = true,
   onContextMenu,
   showOnlyFolders = false,
@@ -192,13 +194,19 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
 
   // 폴더 토글
   const toggleFolder = (path: string) => {
-    const newExpanded = new Set(expandedFolders);
-    if (newExpanded.has(path)) {
-      newExpanded.delete(path);
+    // 외부에서 토글 함수를 제공하면 사용 (TreeDataContext 등)
+    if (onToggleFolder) {
+      onToggleFolder(path);
     } else {
-      newExpanded.add(path);
+      // 내부 상태로 관리
+      const newExpanded = new Set(expandedFolders);
+      if (newExpanded.has(path)) {
+        newExpanded.delete(path);
+      } else {
+        newExpanded.add(path);
+      }
+      setExpandedFolders(newExpanded);
     }
-    setExpandedFolders(newExpanded);
   };
 
   // 트리 정렬 함수 (폴더 먼저, 그 다음 파일)

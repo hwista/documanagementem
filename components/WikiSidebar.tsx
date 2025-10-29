@@ -368,6 +368,7 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
           showSearch={false}
           showExpandCollapseButtons={false}
           expandedFolders={expandedFolders}
+          onToggleFolder={toggleFolder}
           enableContextMenu={true}
           onContextMenu={handleContextMenu}
           newlyCreatedItems={newlyCreatedItems}
