@@ -91,7 +91,7 @@ refactoring/v1/
 
 ## 🔄 다음 단계 (Phase 4)
 
-### 목표: Context 통합 및 최종 정리 (예상 9-13시간)
+### 목표: Context 통합 및 최종 정리 (예상 6-8시간)
 
 #### 1. Context 통합 (3-4시간, 🔴 High Priority)
 - TreeDataContext 활성화
@@ -99,25 +99,22 @@ refactoring/v1/
 - WikiApp, WikiSidebar, WikiEditor 컴포넌트 업데이트
 - 통합 테스트 및 검증
 
-#### 2. Split View UI 구현 (2-3시간, 🟡 Medium Priority)
-- 모달 방식 → 나란히 보기 변환
-- 좌측 에디터 + 우측 미리보기 레이아웃
-- useAutoScroll 통합 (스크롤 동기화)
-
-#### 3. 통합 테스트 (2-3시간, 🔴 High Priority)
+#### 2. 통합 테스트 (2-3시간, 🔴 High Priority)
 - 전체 기능 테스트
 - 성능 프로파일링
 - 크로스 브라우저 테스트
 
-#### 4. 문서화 완료 (1-2시간, 🟡 Medium Priority)
+#### 3. 문서화 완료 (1-2시간, 🟡 Medium Priority)
 - 개발 문서 업데이트 (api.md, components.md)
 - 아키텍처 다이어그램 작성
 - 마이그레이션 가이드 작성
 
-#### 5. Phase 4 완료 검증 (1시간, 🔴 High Priority)
+#### 4. Phase 4 완료 검증 (1시간, 🔴 High Priority)
 - 최종 빌드 검증
 - 성능 벤치마크
 - 문서 완성도 체크
+
+> **참고**: Split View UI 및 useAutoScroll은 현재 미리보기 모달이 정상 동작하므로 제외
 
 ---
 

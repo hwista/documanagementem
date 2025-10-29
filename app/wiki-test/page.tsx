@@ -1,7 +1,11 @@
 'use client';
 
+// ⚠️ TODO: 이 파일은 테스트용으로 나중에 삭제 예정
+// Phase 4 완료 후 제거할 것
+
 import React from 'react';
 import { WikiProvider, useWikiContext } from '@/contexts/WikiContext';
+import { TreeDataProvider, useTreeDataContext } from '@/contexts/TreeDataContext';
 import { NotificationProvider } from '@/contexts/NotificationContext';
 import NotificationContainer from '@/components/NotificationContainer';
 import WikiSidebar from '@/components/WikiSidebar';
@@ -10,17 +14,18 @@ import WikiModals from '@/components/WikiModals';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
-// WikiContext를 테스트하는 내부 컴포넌트
+// WikiContext와 TreeDataContext를 모두 사용하는 내부 컴포넌트
 const WikiContextTest: React.FC = () => {
   const {
     files,
-    selectedFile,
     isEditing,
     isLoading,
     loadFileTree,
     setCreateModal,
     showNotification
   } = useWikiContext();
+  
+  const { selectedFile } = useTreeDataContext();
 
   React.useEffect(() => {
     // 컴포넌트 마운트 시 파일 트리 로드
@@ -81,12 +86,23 @@ const WikiContextTest: React.FC = () => {
   );
 };
 
+// TreeDataContext를 사용하기 위한 래퍼 컴포넌트
+const WikiTestWithTreeData: React.FC = () => {
+  const { files } = useWikiContext();
+  
+  return (
+    <TreeDataProvider files={files}>
+      <WikiContextTest />
+    </TreeDataProvider>
+  );
+};
+
 // 메인 테스트 페이지 컴포넌트
 const WikiContextTestPage: React.FC = () => {
   return (
     <NotificationProvider>
       <WikiProvider>
-        <WikiContextTest />
+        <WikiTestWithTreeData />
         <NotificationContainer />
       </WikiProvider>
     </NotificationProvider>

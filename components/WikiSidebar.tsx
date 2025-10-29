@@ -4,6 +4,7 @@ import React, { useState, useCallback, useRef } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useWikiContext } from '@/contexts/WikiContext';
+import { useTreeDataContext } from '@/contexts/TreeDataContext';
 import TreeComponent from '@/components/TreeComponent';
 import CreateFileModal from '@/components/CreateFileModal';
 import { useMessage } from '@/hooks/useMessage';
@@ -11,29 +12,24 @@ import { logger } from '@/utils/errorUtils';
 import type { FileNode } from '@/types';
 import { WikiSidebarProps } from '@/types/components';
 
-// 컴포넌트 외부에서 재귀 함수 정의
-const findNodeByPath = (nodes: FileNode[], targetPath: string): FileNode | null => {
-  for (const node of nodes) {
-    if (node.path === targetPath) {
-      return node;
-    }
-    if (node.children) {
-      const found = findNodeByPath(node.children, targetPath);
-      if (found) return found;
-    }
-  }
-  return null;
-};
-
 const WikiSidebar: React.FC<WikiSidebarProps> = ({
   width,
   className = ""
 }) => {
-  // Context에서 상태와 액션 가져오기
+  // TreeDataContext에서 트리 상태 가져오기
   const {
-    files,
     selectedFile,
     expandedFolders,
+    toggleFolder,
+    expandAll,
+    collapseAll,
+    selectFile,
+    findNodeByPath
+  } = useTreeDataContext();
+
+  // WikiContext에서 파일 시스템 액션 가져오기
+  const {
+    files,
     contextMenu,
     createModal,
     newlyCreatedItems,
@@ -41,8 +37,6 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
     renamingItem,
     
     // 액션들
-    setSelectedFile,
-    setExpandedFolders,
     setContextMenu,
     setCreateModal,
     refreshFileTree,
@@ -70,24 +64,18 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
     logger.info('파일 선택됨', { path });
     
     // 디렉토리인 경우 폴더 확장/축소만 처리
-    const node = findNodeByPath(files, path);
+    const node = findNodeByPath(path);
     if (node?.type === 'directory') {
-      const newExpanded = new Set(expandedFolders);
-      if (expandedFolders.has(path)) {
-        newExpanded.delete(path);
-      } else {
-        newExpanded.add(path);
-      }
-      setExpandedFolders(newExpanded);
+      toggleFolder(path);
       return;
     }
 
     // 파일인 경우 선택하고 로드
     if (node?.type === 'file') {
-      setSelectedFile(path);
+      selectFile(path);
       await loadFile(path);
     }
-  }, [files, expandedFolders, setExpandedFolders, setSelectedFile, loadFile]);
+  }, [findNodeByPath, toggleFolder, selectFile, loadFile]);
 
   // 컨텍스트 메뉴 표시 함수
   const showNewContextMenu = useCallback((e: React.MouseEvent, node: FileNode | null = null) => {
@@ -290,28 +278,14 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
     return filterNodes(files);
   }, [files, searchQuery]);
 
-  // 전체 확장/축소
+  // 전체 확장
   const handleExpandAll = useCallback(() => {
-    const allFolders = new Set<string>();
-    
-    const addAllFolders = (nodes: FileNode[]) => {
-      nodes.forEach(node => {
-        if (node.type === 'directory') {
-          allFolders.add(node.path);
-          if (node.children) {
-            addAllFolders(node.children);
-          }
-        }
-      });
-    };
-    
-    addAllFolders(files);
-    setExpandedFolders(allFolders);
-  }, [files, setExpandedFolders]);
+    expandAll();
+  }, [expandAll]);
 
   const handleCollapseAll = useCallback(() => {
-    setExpandedFolders(new Set());
-  }, [setExpandedFolders]);
+    collapseAll();
+  }, [collapseAll]);
 
   // 배경 클릭으로 컨텍스트 메뉴 닫기
   const handleBackgroundClick = useCallback(() => {
@@ -390,7 +364,6 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
           showSearch={false}
           showExpandCollapseButtons={false}
           expandedFolders={expandedFolders}
-          onExpandedFoldersChange={setExpandedFolders}
           enableContextMenu={true}
           onContextMenu={handleContextMenu}
           newlyCreatedItems={newlyCreatedItems}

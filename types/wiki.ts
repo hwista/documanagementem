@@ -62,11 +62,9 @@ export interface FileMetadata {
 export interface WikiState {
   // 파일 시스템 상태
   files: FileNode[];
-  selectedFile: string | null;
   content: string;
   isEditing: boolean;
   fileMetadata: FileMetadata;
-  expandedFolders: Set<string>;
   
   // UI 상태
   sidebarWidth: number;
@@ -97,10 +95,8 @@ export interface WikiActions {
   renameFile: (oldPath: string, newPath: string) => Promise<void>;
   
   // 상태 업데이트 액션
-  setSelectedFile: (path: string | null) => void;
   setContent: (content: string) => void;
   setIsEditing: (editing: boolean) => void;
-  setExpandedFolders: (folders: Set<string>) => void;
   setSidebarWidth: (width: number) => void;
   
   // 항목 상태 관리

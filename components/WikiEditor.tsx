@@ -9,14 +9,15 @@ import MarkdownToolbar from '@/components/MarkdownToolbar';
 import LinkModal from '@/components/LinkModal';
 import ImageModal from '@/components/ImageModal';
 import { useWikiContext } from '@/contexts/WikiContext';
+import { useTreeDataContext } from '@/contexts/TreeDataContext';
 import { logger } from '@/utils/errorUtils';
 import { isMarkdownFile } from '@/utils/fileUtils';
 import { WikiEditorProps } from '@/types/components';
 import { useEditor } from '@/hooks/useEditor';
 
 const WikiEditor: React.FC<WikiEditorProps> = ({ className = '' }) => {
+  const { selectedFile } = useTreeDataContext();
   const {
-    selectedFile,
     content,
     isEditing,
     setIsEditing,

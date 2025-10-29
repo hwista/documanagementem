@@ -27,10 +27,8 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const { showSuccess, showError } = useNotification();
 
   // 상태 정의
-  const [selectedFile, setSelectedFile] = useState<string | null>(null);
   const [content, setContent] = useState('');
   const [isEditing, setIsEditing] = useState(false);
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [sidebarWidth, setSidebarWidth] = useState(320);
   const [newlyCreatedItems, setNewlyCreatedItems] = useState<Set<string>>(new Set());
   const [updatedItems, setUpdatedItems] = useState<Set<string>>(new Set());
@@ -99,7 +97,6 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         
         setContent(fileData.content || '');
-        setSelectedFile(path);
         
         // 메타데이터 설정
         console.log('🔍 메타데이터 확인:', fileData.metadata);
@@ -271,10 +268,10 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const readmePath = findReadmeFile(fileList);
-    if (readmePath && !selectedFile) {
+    if (readmePath) {
       await loadFile(readmePath);
     }
-  }, [selectedFile, loadFile]);
+  }, [loadFile]);
 
   // 초기 로딩 시 파일 트리 로드 및 README.md 자동 열기
   useEffect(() => {
@@ -333,7 +330,6 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         await refreshFileTree();
-        setSelectedFile(fullPath);
         await loadFile(fullPath);
         
         // 새로 생성된 항목으로 표시
@@ -367,7 +363,6 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         await refreshFileTree();
-        setSelectedFile(fullPath);
         
         // 새로 생성된 항목으로 표시
         setTimeout(() => {
@@ -404,12 +399,6 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
         
         await refreshFileTree();
         
-        // 삭제된 파일이 현재 선택된 파일이면 선택 해제
-        if (selectedFile === path) {
-          setSelectedFile(null);
-          setContent('');
-        }
-        
         logger.info('파일/폴더 삭제 성공', { path });
       }, {
         operation: 'deleteFile',
@@ -426,7 +415,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  }, [refreshFileTree, selectedFile]);
+  }, [refreshFileTree]);
 
   // 파일 이름 변경 함수
   const renameFile = useCallback(async (oldPath: string, newPath: string) => {
@@ -444,11 +433,6 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
         
         await refreshFileTree();
         
-        // 이름이 변경된 파일이 현재 선택된 파일이면 경로 업데이트
-        if (selectedFile === oldPath) {
-          setSelectedFile(newPath);
-        }
-        
         logger.info('파일/폴더 이름 변경 성공', { oldPath, newPath });
       }, {
         operation: 'renameFile',
@@ -465,7 +449,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  }, [refreshFileTree, selectedFile]);
+  }, [refreshFileTree]);
 
   // 항목 상태 관리 함수들
   const addNewlyCreatedItem = useCallback((path: string) => {
@@ -507,11 +491,9 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const contextValue: WikiContextType = {
     // 상태
     files,
-    selectedFile,
     content,
     isEditing,
     fileMetadata,
-    expandedFolders,
     sidebarWidth,
     newlyCreatedItems,
     updatedItems,
@@ -533,10 +515,8 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     renameFile,
 
     // 상태 업데이트 액션
-    setSelectedFile,
     setContent,
     setIsEditing,
-    setExpandedFolders,
     setSidebarWidth,
 
     // 항목 상태 관리
