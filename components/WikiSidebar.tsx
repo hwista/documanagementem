@@ -178,6 +178,14 @@ const WikiSidebar: React.FC<WikiSidebarProps> = ({
   const handleRenameComplete = useCallback(async (oldPath: string, newName: string) => {
     try {
       const pathParts = oldPath.split('/');
+      const oldName = pathParts[pathParts.length - 1];
+      
+      // 동일한 이름이면 아무 작업도 하지 않음
+      if (oldName === newName) {
+        setRenamingItem(null);
+        return;
+      }
+      
       pathParts[pathParts.length - 1] = newName;
       const newPath = pathParts.join('/');
       

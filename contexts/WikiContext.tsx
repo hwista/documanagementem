@@ -248,40 +248,12 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [refreshFileMetadata]);
 
-  // 초기 README.md 파일 로드 함수
-  const loadInitialFile = useCallback(async (fileList: FileNode[]) => {
-    // README.md 파일 찾기 (대소문자 구분 없이)
-    const findReadmeFile = (nodes: FileNode[]): string | null => {
-      for (const node of nodes) {
-        if (node.type === 'file') {
-          const fileName = node.name.toLowerCase();
-          if (fileName === 'readme.md' || fileName === 'readme.txt') {
-            return node.path;
-          }
-        }
-        if (node.children) {
-          const found = findReadmeFile(node.children);
-          if (found) return found;
-        }
-      }
-      return null;
-    };
-
-    const readmePath = findReadmeFile(fileList);
-    if (readmePath) {
-      await loadFile(readmePath);
-    }
-  }, [loadFile]);
-
-  // 초기 로딩 시 파일 트리 로드 및 README.md 자동 열기
+  // 초기 로딩 시 파일 트리 로드
   useEffect(() => {
     const initializeApp = async () => {
       try {
         const result = await loadFileTree();
-        if (result.success && result.data) {
-          // README.md 파일 자동 로드
-          await loadInitialFile(result.data);
-        } else {
+        if (!result.success) {
           setError(typeof result.error === 'string' ? result.error : '파일 트리 로드 실패');
         }
       } catch (error) {
@@ -291,7 +263,7 @@ export const WikiProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     initializeApp();
-  }, [loadFileTree, loadInitialFile]);
+  }, [loadFileTree]);
 
   // 파일 생성 함수
   const createFile = useCallback(async (params: CreateFileParams) => {
