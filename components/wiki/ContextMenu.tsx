@@ -1,6 +1,7 @@
 'use client';
 import React, { memo } from 'react';
-import { ContextMenuState, FileNode, FileType } from '@/types/wiki';
+import { ContextMenuState, FileType } from '@/types';
+import { logger } from '@/utils/errorUtils';
 
 interface ContextMenuProps {
   contextMenu: ContextMenuState | null;
@@ -9,12 +10,12 @@ interface ContextMenuProps {
   onMenuAction: (action: string) => Promise<void>;
 }
 
-const ContextMenu = memo(({ contextMenu, selectedFileType, onClose, onMenuAction }: ContextMenuProps) => {
+const ContextMenu = memo(({ contextMenu, onClose, onMenuAction }: ContextMenuProps) => {
   if (!contextMenu?.visible) {
     return null;
   }
 
-  console.log('🎨 ContextMenu 컴포넌트 렌더링 - ID:', contextMenu.id);
+  logger.debug('ContextMenu 컴포넌트 렌더링', { id: contextMenu.id });
 
   const handleClose = () => {
     onClose();

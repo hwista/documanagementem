@@ -1,13 +1,9 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { Input } from '@/components/ui/input';
-
-interface FileNode {
-  name: string;
-  type: 'file' | 'directory';
-  path: string;
-  children?: FileNode[];
-}
+import { normalizePath } from '@/utils/pathUtils';
+import { logger } from '@/utils/errorUtils';
+import type { FileNode } from '@/types';
 
 interface TreeComponentProps {
   // 트리 데이터와 기본 동작
@@ -24,6 +20,7 @@ interface TreeComponentProps {
   defaultExpanded?: boolean;
   expandedFolders?: Set<string>;
   onExpandedFoldersChange?: (expanded: Set<string>) => void;
+  onToggleFolder?: (path: string) => void; // 개별 폴더 토글
   
   // 컨텍스트 메뉴
   enableContextMenu?: boolean;
@@ -58,6 +55,7 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
   defaultExpanded = false,
   expandedFolders: externalExpandedFolders,
   onExpandedFoldersChange,
+  onToggleFolder,
   enableContextMenu = true,
   onContextMenu,
   showOnlyFolders = false,
@@ -78,11 +76,25 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
   const expandedFolders = externalExpandedFolders || internalExpandedFolders;
   const setExpandedFolders = onExpandedFoldersChange || setInternalExpandedFolders;
 
-  // 자동 스크롤 기능 - 선택된 파일로 스크롤
+  // 자동 스크롤 기능 - 새로 생성된 항목이나 선택된 파일로 스크롤
   useEffect(() => {
-    console.log('스크롤 체크:', { selectedFile, isNewlyCreated: selectedFile ? newlyCreatedItems.has(selectedFile) : false });
-    if (selectedFile && newlyCreatedItems.has(selectedFile)) {
-      console.log('자동 스크롤 시도:', selectedFile);
+    // 새로 생성된 항목이 있는지 확인
+    const newlyCreatedArray = Array.from(newlyCreatedItems);
+    const targetPath = newlyCreatedArray.length > 0 
+      ? newlyCreatedArray[newlyCreatedArray.length - 1] // 가장 최근 생성된 항목
+      : selectedFile;
+
+    if (process.env.NODE_ENV === 'development') {
+      console.log('스크롤 체크:', { 
+        targetPath, 
+        selectedFile,
+        newlyCreatedCount: newlyCreatedArray.length,
+        isNewlyCreated: targetPath ? newlyCreatedItems.has(targetPath) : false 
+      });
+    }
+    
+    if (targetPath && (newlyCreatedItems.has(targetPath) || targetPath === selectedFile)) {
+      logger.debug('자동 스크롤 시도', { targetPath });
       
       // DOM 요소가 렌더링될 때까지 잠시 대기
       const scrollToElement = () => {
@@ -91,7 +103,7 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
         let targetElement = null;
         
         console.log('전체 data-file-path 요소 개수:', allElements.length);
-        console.log('찾는 경로:', selectedFile);
+        console.log('찾는 경로:', targetPath);
         
         // 모든 요소를 순회하여 정확한 경로 매칭 (경로 구분자 정규화)
         for (const element of allElements) {
@@ -99,16 +111,16 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
           console.log('검사 중인 경로:', filePath);
           
           // 경로 구분자를 정규화하여 비교 (\ 또는 /를 통일)
-          const normalizedFilePath = filePath?.replace(/\\/g, '/');
-          const normalizedSelectedFile = selectedFile.replace(/\\/g, '/');
+          const normalizedFilePath = normalizePath(filePath || '');
+          const normalizedTargetPath = normalizePath(targetPath);
           
-          if (normalizedFilePath === normalizedSelectedFile) {
+          if (normalizedFilePath === normalizedTargetPath) {
             targetElement = element;
             console.log('매칭된 요소 발견! (정규화된 경로)');
             console.log('DOM 경로:', filePath);
-            console.log('찾는 경로:', selectedFile);
+            console.log('찾는 경로:', targetPath);
             console.log('정규화된 DOM 경로:', normalizedFilePath);
-            console.log('정규화된 찾는 경로:', normalizedSelectedFile);
+            console.log('정규화된 찾는 경로:', normalizedTargetPath);
             break;
           }
         }
@@ -137,7 +149,7 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
         }, 100);
       }
     }
-  }, [selectedFile, newlyCreatedItems]);
+  }, [selectedFile, newlyCreatedItems, updatedItems]);
 
   // 초기 확장 상태 설정
   useEffect(() => {
@@ -182,13 +194,19 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
 
   // 폴더 토글
   const toggleFolder = (path: string) => {
-    const newExpanded = new Set(expandedFolders);
-    if (newExpanded.has(path)) {
-      newExpanded.delete(path);
+    // 외부에서 토글 함수를 제공하면 사용 (TreeDataContext 등)
+    if (onToggleFolder) {
+      onToggleFolder(path);
     } else {
-      newExpanded.add(path);
+      // 내부 상태로 관리
+      const newExpanded = new Set(expandedFolders);
+      if (newExpanded.has(path)) {
+        newExpanded.delete(path);
+      } else {
+        newExpanded.add(path);
+      }
+      setExpandedFolders(newExpanded);
     }
-    setExpandedFolders(newExpanded);
   };
 
   // 트리 정렬 함수 (폴더 먼저, 그 다음 파일)
@@ -280,14 +298,14 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
     const isSelected = selectedFile === node.path;
     
     // 새로 생성된 항목 체크 시 경로 정규화
-    const normalizedNodePath = node.path.replace(/\\/g, '/');
+    const normalizedNodePath = normalizePath(node.path);
     const isNewlyCreated = Array.from(newlyCreatedItems).some(item => 
-      item.replace(/\\/g, '/') === normalizedNodePath
+      normalizePath(item) === normalizedNodePath
     );
     
     // 수정된 항목 체크 시 경로 정규화
     const isUpdated = Array.from(updatedItems).some(item => 
-      item.replace(/\\/g, '/') === normalizedNodePath
+      normalizePath(item) === normalizedNodePath
     );
     
     // 이름 변경 중인지 확인
@@ -400,39 +418,41 @@ const TreeComponent: React.FC<TreeComponentProps> = ({
 
   return (
     <div className={`flex flex-col ${className}`} style={{ height }}>
-      {/* 상단 컨트롤 영역 */}
-      <div className="flex-shrink-0 p-3 border-b bg-gray-50">
-        {/* 검색 입력과 버튼들을 한 줄에 배치 */}
-        <div className="flex items-center gap-2 mb-2">
-          {showSearch && (
-            <Input
-              placeholder={searchPlaceholder}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="flex-1 text-sm"
-            />
-          )}
-          
-          {showExpandCollapseButtons && (
-            <div className="flex gap-1">
-              <button
-                onClick={expandAll}
-                className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors"
-                title="전체 펼치기"
-              >
-                ▼
-              </button>
-              <button
-                onClick={collapseAll}
-                className="px-2 py-1 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition-colors"
-                title="전체 접기"
-              >
-                ▶
-              </button>
-            </div>
-          )}
+      {/* 상단 컨트롤 영역 - 검색이나 확장/축소 버튼이 활성화된 경우에만 렌더링 */}
+      {(showSearch || showExpandCollapseButtons) && (
+        <div className="flex-shrink-0 p-3 border-b bg-gray-50">
+          {/* 검색 입력과 버튼들을 한 줄에 배치 */}
+          <div className="flex items-center gap-2 mb-2">
+            {showSearch && (
+              <Input
+                placeholder={searchPlaceholder}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="flex-1 text-sm"
+              />
+            )}
+            
+            {showExpandCollapseButtons && (
+              <div className="flex gap-1">
+                <button
+                  onClick={expandAll}
+                  className="px-2 py-1 text-xs bg-blue-100 text-blue-700 rounded hover:bg-blue-200 transition-colors"
+                  title="전체 펼치기"
+                >
+                  ▼
+                </button>
+                <button
+                  onClick={collapseAll}
+                  className="px-2 py-1 text-xs bg-gray-100 text-gray-700 rounded hover:bg-gray-200 transition-colors"
+                  title="전체 접기"
+                >
+                  ▶
+                </button>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       
       {/* 트리 영역 */}
       <div className="flex-1 overflow-auto p-2">

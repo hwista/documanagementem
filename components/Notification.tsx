@@ -26,11 +26,17 @@ const Notification: React.FC<NotificationProps> = ({
   console.log('🚨 Notification 컴포넌트 렌더링:', { id, title, type, isVisible, isLeaving });
 
   const handleClose = useCallback(() => {
-    console.log('노티피케이션 닫기 시작:', id);
+    console.log('🚨 노티피케이션 X버튼 클릭됨:', id);
+    console.log('🚨 onClose 함수 존재 여부:', typeof onClose);
     setIsLeaving(true);
     setTimeout(() => {
-      console.log('노티피케이션 닫기 완료:', id);
-      onClose(id);
+      console.log('🚨 노티피케이션 onClose 호출:', id);
+      try {
+        onClose(id);
+        console.log('🚨 onClose 호출 성공:', id);
+      } catch (error) {
+        console.error('🚨 onClose 호출 실패:', error);
+      }
     }, 300); // 애니메이션 시간
   }, [id, onClose]);
 
@@ -101,7 +107,7 @@ const Notification: React.FC<NotificationProps> = ({
   return (
     <div
       className={`
-        fixed z-[9999] w-80 max-w-sm
+        fixed z-[9999] w-80 max-w-sm pointer-events-auto
         ${styles.bgColor} ${styles.borderColor} ${styles.textColor}
         border-2 rounded-lg shadow-2xl
         transition-all duration-500 ease-in-out
@@ -131,7 +137,17 @@ const Notification: React.FC<NotificationProps> = ({
           
           <button
             onClick={handleClose}
-            className="flex-shrink-0 ml-2 text-gray-400 hover:text-gray-600 transition-colors"
+            className="flex-shrink-0 ml-2 text-gray-400 hover:text-gray-600 transition-colors pointer-events-auto cursor-pointer"
+            style={{ zIndex: 10000 }}
+            onMouseDown={(e) => {
+              console.log('Notification X button mousedown');
+              e.stopPropagation();
+            }}
+            onMouseUp={(e) => {
+              console.log('Notification X button mouseup');
+              e.stopPropagation();
+            }}
+            aria-label="Close notification"
           >
             <span className="text-lg">×</span>
           </button>

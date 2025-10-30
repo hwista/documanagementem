@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import * as chokidar from 'chokidar';
 import path from 'path';
+import { logger } from '@/utils/errorUtils';
 
 const ROOT_DIR = path.join(process.cwd(), "docs");
 
@@ -54,7 +55,7 @@ function notifyClients(event: FileEvent) {
     try {
       await writer.write(new TextEncoder().encode(message));
     } catch (error) {
-      console.error('클라이언트 알림 실패:', error);
+      logger.error('클라이언트 알림 실패', error);
       clients.delete(writer);
     }
   });
@@ -83,11 +84,11 @@ export async function GET(request: NextRequest) {
       // 연결 종료 처리
       request.signal.addEventListener('abort', () => {
         clients.delete(writerProxy);
-        console.log('🔌 클라이언트 연결 종료');
+        logger.info('클라이언트 연결 종료');
       });
     },
     cancel() {
-      console.log('📡 SSE 스트림 취소됨');
+      logger.info('SSE 스트림 취소됨');
     }
   });
 

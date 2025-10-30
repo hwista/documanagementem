@@ -1,13 +1,6 @@
 'use client';
 import { useState, useCallback } from 'react';
-
-export interface NotificationData {
-  id: string;
-  type: 'success' | 'error' | 'info' | 'warning';
-  title: string;
-  message?: string;
-  duration?: number;
-}
+import type { NotificationData } from '@/types';
 
 export const useNotification = () => {
   const [notifications, setNotifications] = useState<NotificationData[]>([]);

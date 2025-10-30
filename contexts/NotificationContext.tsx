@@ -1,13 +1,6 @@
 'use client';
 import React, { createContext, useContext, useState, useCallback, ReactNode, useRef, useEffect, useMemo } from 'react';
-
-interface NotificationData {
-  id: string;
-  type: 'success' | 'error' | 'info' | 'warning';
-  title: string;
-  message?: string;
-  duration?: number;
-}
+import type { NotificationData } from '@/types';
 
 interface NotificationContextType {
   notifications: NotificationData[];

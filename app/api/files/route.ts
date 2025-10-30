@@ -1,5 +1,8 @@
 import fs from "fs";
 import path from "path";
+import { normalizePath } from "@/utils/pathUtils";
+import { isMarkdownFile } from "@/utils/fileUtils";
+import { logger, PerformanceTimer } from "@/utils/errorUtils";
 
 const ROOT_DIR = path.join(process.cwd(), "docs", "wiki");
 
@@ -22,7 +25,7 @@ function readDirectory(dirPath: string): (FileEntry | DirectoryEntry)[] {
   return entries
     .map((entry) => {
       const fullPath = path.join(dirPath, entry.name);
-      const relativePath = path.relative(ROOT_DIR, fullPath).replace(/\\\\/g, "/");
+      const relativePath = normalizePath(path.relative(ROOT_DIR, fullPath));
 
       if (entry.isDirectory()) {
         return {
@@ -32,7 +35,7 @@ function readDirectory(dirPath: string): (FileEntry | DirectoryEntry)[] {
           children: readDirectory(fullPath),
         };
       }
-      if (entry.isFile() && entry.name.endsWith(".md")) {
+      if (entry.isFile() && isMarkdownFile(entry.name)) {
         return { type: "file" as const, name: entry.name, path: relativePath };
       }
       return null;
@@ -41,10 +44,22 @@ function readDirectory(dirPath: string): (FileEntry | DirectoryEntry)[] {
 }
 
 export async function GET() {
+  const timer = new PerformanceTimer('API: 파일 트리 조회');
+  
   try {
+    logger.info('파일 트리 조회 시작', { rootDir: ROOT_DIR });
     const structure = readDirectory(ROOT_DIR);
+    
+    logger.info('파일 트리 조회 성공', { 
+      itemCount: structure.length,
+      rootDir: ROOT_DIR 
+    });
+    
     return Response.json(structure);
-  } catch {
+  } catch (error) {
+    logger.error('파일 트리 조회 실패', error, { rootDir: ROOT_DIR });
     return new Response("Failed to read directory", { status: 500 });
+  } finally {
+    timer.end({ rootDir: ROOT_DIR });
   }
 }
